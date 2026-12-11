@@ -122,6 +122,17 @@
         <form id="review-form"><div id="drafts"></div><div class="actions"><button class="secondary" id="add" type="button">Add entry</button><button id="save" type="submit">Confirm and save</button></div></form>
         <p id="review-status" class="small" role="status"></p>
       </section>
+      <section id="live-results-stack" class="panel" data-view="journal" hidden aria-label="Live extraction and health dashboard">
+        <div class="panel-heading">
+          <div><p class="eyebrow">LIVE DASHBOARD</p><h2>Extracted Events, Trends &amp; Insights</h2></div>
+          <p id="live-results-badge" class="small extraction-badge live"></p>
+        </div>
+        <div id="live-extracted-events" class="insight-cards"></div>
+        <h3>Live Tracker &amp; Heart Rate / Steps / Sleep Trends</h3>
+        <div id="live-wearable-graphs" class="glance-grid"></div>
+        <h3>Today's Health Checks &amp; Preventive Awareness</h3>
+        <div id="live-awareness-cards" class="insight-cards"></div>
+      </section>
       <section id="demo-profile" class="demo-profile panel" data-view="overview settings">
         <div><p class="eyebrow">FICTIONAL DEMO DATA</p><h2>Explore seven days of example records</h2><p>Load a fictional journal and wearable readings to explore multi-day insights, charts, and visit reports.</p></div>
         <div class="demo-controls"><button id="demo-toggle" type="button" disabled>Load 7-Day Fictional Demo Profile</button><p id="demo-status" class="small" role="status">Checking profile…</p></div>

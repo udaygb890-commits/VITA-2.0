@@ -19,6 +19,7 @@ let timelineRows = [];
 let timelineLimit = 30;
 let demoActive = false;
 let pendingSample = false;
+let instantSaveOnSubmit = false;
 let insightRequest = 0;
 let historyRequest = 0;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -126,6 +127,14 @@ get('example').onclick = () => {
 };
 note.addEventListener('input', () => {
   if (note.value.trim() !== sampleJournalText) pendingSample = false;
+});
+note.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!note.value.trim() || voiceActive || get('extract').disabled || get('save').disabled) return;
+    instantSaveOnSubmit = true;
+    get('note-form').requestSubmit();
+  }
 });
 if (supportsSpeech) get('sample-read-option').hidden = false;
 get('run-sample').onclick = async () => {
@@ -326,11 +335,16 @@ function compactConversation(messages) {
 
 get('note-form').onsubmit = async event => {
   event.preventDefault();
-  if (voiceActive || get('extract').disabled || get('save').disabled) return;
+  if (voiceActive || get('extract').disabled || get('save').disabled) {
+    instantSaveOnSubmit = false;
+    return;
+  }
+  const shouldInstantSave = instantSaveOnSubmit;
+  instantSaveOnSubmit = false;
   get('extract').disabled = true;
   get('mic').disabled = true;
   setVoiceState('processing');
-  get('status').textContent = 'Preparing suggestions…';
+  get('status').textContent = shouldInstantSave ? 'Extracting and saving to live dashboard…' : 'Preparing suggestions…';
   const submitted = note.value.trim();
   const context = resumedContext.slice();
   try {
@@ -338,9 +352,26 @@ get('note-form').onsubmit = async event => {
     conversation = compactConversation(context.concat(submitted));
     if (result.confirmedEntry) setConversationAnchor(result.confirmedEntry);
     get('follow-up-reply').value = '';
-    showCandidates(result, submitted);
-    get('status').textContent = '';
-    get('review').scrollIntoView({ block: 'start' });
+    if (shouldInstantSave && result.entries?.length && !result.confirmedEntry && !result.correction) {
+      const wasSample = pendingSample;
+      const { saved } = await api('events', { entries: result.entries, confirmed: true, ...(wasSample ? { source: 'sample' } : {}) });
+      pendingSample = false;
+      get('review').hidden = true;
+      drafts.replaceChildren();
+      conversation = [];
+      resumedContext = [];
+      setConversationAnchor(null);
+      note.value = '';
+      setVoiceState('saved');
+      get('status').textContent = `Saved ${saved} ${wasSample ? 'fictional sample ' : ''}entries and updated dashboard.`;
+      window.dispatchEvent(new Event('vita:records-changed'));
+      await Promise.all([loadEvents(), loadMeasurements()]);
+      await renderLiveResultsStack(result);
+    } else {
+      showCandidates(result, submitted);
+      get('status').textContent = '';
+      get('review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     if (get('remember-conversation').checked) refreshHistory();
   } catch (error) {
     setVoiceState('error');
@@ -350,6 +381,79 @@ get('note-form').onsubmit = async event => {
     get('mic').disabled = !voiceSupported;
   }
 };
+
+async function renderLiveResultsStack(result) {
+  const stack = get('live-results-stack');
+  if (!stack) return;
+  const badge = get('live-results-badge');
+  badge.textContent = result.source === 'gemini' ? 'Live Gemini AI · Saved to SQLite' : 'Offline Fallback · Saved to SQLite';
+  badge.className = 'small extraction-badge ' + (result.source === 'gemini' ? 'live' : 'offline');
+
+  const extractedBox = get('live-extracted-events');
+  extractedBox.replaceChildren(...result.entries.map(entry => {
+    const card = element('article', null, 'insight-card');
+    const heading = element('h3', `${typeIcons[entry.kind] || '•'} ${labels[entry.kind] || entry.kind}`);
+    const body = element('p', entry.text);
+    const edit = element('button', 'Edit', 'secondary');
+    edit.type = 'button';
+    edit.onclick = () => {
+      const savedMatch = events.find(item => item.text === entry.text && item.kind === entry.kind && item.source !== 'fictional');
+      if (savedMatch) openCorrection({ id: savedMatch.id, entry: entryFields(savedMatch), expected: entryFields(savedMatch) });
+    };
+    card.append(heading, body, edit);
+    return card;
+  }));
+
+  const graphBox = get('live-wearable-graphs');
+  const metricConfigs = [
+    ['heart_rate', 'Heart Rate (7-Day)', 'bpm'],
+    ['steps', 'Steps (7-Day)', 'steps'],
+    ['sleep', 'Sleep (7-Day)', 'min']
+  ];
+  graphBox.replaceChildren(...metricConfigs.map(([type, title, unit]) => {
+    const series = measurements.filter(item => item.type === type).slice(0, 7).reverse();
+    const card = element('article', null, 'glance-card');
+    const latest = series.at(-1);
+    const values = series.map(item => Number(item.value));
+    const min = values.length ? Math.min(...values) : 0;
+    const max = values.length ? Math.max(...values) : 1;
+    const spark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    spark.setAttribute('viewBox', '0 0 140 36');
+    spark.setAttribute('height', '36');
+    spark.setAttribute('aria-hidden', 'true');
+    if (series.length > 1) {
+      const span = max - min || 1;
+      const points = series.map((item, i) => `${(i / (series.length - 1)) * 136 + 2},${32 - ((item.value - min) / span) * 26}`).join(' ');
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', '#2dd4bf');
+      line.setAttribute('stroke-width', '2.5');
+      line.setAttribute('points', points);
+      spark.append(line);
+    }
+    card.append(
+      element('span', title, 'glance-label'),
+      element('strong', latest ? `${format.format(latest.value)} ${unit}` : '--'),
+      spark,
+      element('span', series.length ? `${series.length} recent readings (${format.format(min)}–${format.format(max)} ${unit})` : 'No readings yet', 'glance-sub')
+    );
+    return card;
+  }));
+
+  const scope = get('insight-scope').value;
+  try {
+    const insightsData = await api('insights?' + new URLSearchParams({ zone, scope }));
+    const awarenessBox = get('live-awareness-cards');
+    awarenessBox.replaceChildren(...(insightsData.insights.length
+      ? insightsData.insights.slice(0, 4).map(renderInsight)
+      : [element('p', 'No longitudinal patterns detected yet for this scope.')]));
+  } catch {
+    get('live-awareness-cards').replaceChildren(element('p', 'Unable to load preventive insights right now.'));
+  }
+
+  stack.hidden = false;
+  stack.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 get('follow-up-form').onsubmit = async event => {
   event.preventDefault();
@@ -782,7 +886,11 @@ function displayDemoState(result) {
 
 async function loadDemoState() {
   try {
-    const result = await api('demo');
+    let result = await api('demo');
+    if (!result.active && !navigator.webdriver && !sessionStorage.getItem('vita_demo_dismissed')) {
+      result = await api('demo', { action: 'load', zone });
+      await Promise.all([loadEvents(), loadMeasurements()]);
+    }
     displayDemoState(result);
     if (result.active) {
       get('timeline-source').value = 'fictional';

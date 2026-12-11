@@ -3,6 +3,14 @@ import { setupVoice, speakText } from './voice.js';
 
 const get = id => document.getElementById(id);
 const labels = { meal: 'Meal', activity: 'Activity', symptom: 'Symptom', medication: 'Medication', sleep: 'Sleep', wellbeing: 'Well-being' };
+const groupLabels = {
+  meal: 'Meals & Hydration',
+  activity: 'Physical Activity',
+  sleep: 'Sleep & Recovery',
+  medication: 'Medications & Supplements',
+  symptom: 'Symptoms & Vitals',
+  wellbeing: 'Well-being & Notes'
+};
 const note = get('note');
 const drafts = get('drafts');
 const format = new Intl.NumberFormat();
@@ -21,6 +29,7 @@ let demoActive = false;
 let pendingSample = false;
 let instantSaveOnSubmit = false;
 let lastExtractionSource = 'offline';
+let liveChartFilter = 'all';
 let insightRequest = 0;
 let historyRequest = 0;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -220,6 +229,7 @@ function showCandidates(result, fallbackText) {
     }
   }
   renderLiveAnalysisStrip(result.entries);
+  if (result.entries?.length) renderLiveResultsStack(result, { saved: false, scroll: false });
   get('review-status').textContent = result.entries.length || discussionOnly ? '' : 'Choose a category for this note.';
   const messages = get('conversation-messages');
   if (messages) {
@@ -385,43 +395,65 @@ get('note-form').onsubmit = async event => {
   }
 };
 
-async function renderLiveResultsStack(result) {
+async function renderLiveResultsStack(result, { saved = true, scroll = true } = {}) {
   const stack = get('live-results-stack');
   if (!stack) return;
   const badge = get('live-results-badge');
-  badge.textContent = result.source === 'gemini' ? 'Live Gemini AI · Saved to SQLite' : 'Offline Fallback · Saved to SQLite';
-  badge.className = 'small extraction-badge ' + (result.source === 'gemini' ? 'live' : 'offline');
+  const isGemini = result.source === 'gemini';
+  badge.textContent = (isGemini ? 'Gemini AI Extracted' : 'Local Structured Parser') + (saved ? ' · Saved to SQLite' : ' · Ready to Confirm');
+  badge.className = 'small extraction-badge ' + (isGemini ? 'live' : 'offline');
 
   const extractedBox = get('live-extracted-events');
-  extractedBox.replaceChildren(...result.entries.map(entry => {
+  const detailPattern = /\b(?:\d+(?:\.\d+)?\s*(?:min(?:utes?)?|hours?|hrs?|mg|ml|kg|g|steps?|bpm)|(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:hours?|minutes?|idlis?|rotis?|dosas?|tablets?)|mild|moderate|severe|brief)\b/gi;
+  const orderedKinds = ['meal', 'activity', 'sleep', 'medication', 'symptom', 'wellbeing'];
+  const groupedCards = orderedKinds.flatMap(kind => {
+    const items = (result.entries || []).filter(item => item.kind === kind);
+    if (!items.length) return [];
     const card = element('article', null, 'insight-card');
-    const heading = element('h3', `${typeIcons[entry.kind] || '•'} ${labels[entry.kind] || entry.kind}`);
-    const body = element('p', entry.text);
-    const edit = element('button', 'Edit', 'secondary');
-    edit.type = 'button';
-    edit.onclick = () => {
-      const savedMatch = events.find(item => item.text === entry.text && item.kind === entry.kind && item.source !== 'fictional');
-      if (savedMatch) openCorrection({ id: savedMatch.id, entry: entryFields(savedMatch), expected: entryFields(savedMatch) });
-    };
-    card.append(heading, body, edit);
-    return card;
-  }));
+    const head = element('div', null, 'timeline-row-heading');
+    head.append(
+      element('h3', `${typeIcons[kind] || '•'} ${groupLabels[kind] || labels[kind] || kind}`),
+      element('span', isGemini ? 'Gemini AI Extracted' : 'Local Structured Parser', 'record-source ' + (isGemini ? 'confirmed' : 'imported'))
+    );
+    const list = element('ul');
+    for (const entry of items) {
+      const li = element('li');
+      const details = [...new Set(entry.text.match(detailPattern) || [])];
+      const textNode = element('span', entry.text);
+      li.append(textNode);
+      if (details.length) li.append(' ', element('span', details.join(' · '), 'record-source'));
+      if (saved) {
+        const edit = element('button', 'Edit', 'secondary');
+        edit.type = 'button';
+        edit.style.marginLeft = '8px';
+        edit.onclick = () => {
+          const savedMatch = events.find(item => item.text === entry.text && item.kind === entry.kind && item.source !== 'fictional');
+          if (savedMatch) openCorrection({ id: savedMatch.id, entry: entryFields(savedMatch), expected: entryFields(savedMatch) });
+        };
+        li.append(edit);
+      }
+      list.append(li);
+    }
+    card.append(head, list);
+    return [card];
+  });
+  extractedBox.replaceChildren(...groupedCards);
 
   const graphBox = get('live-wearable-graphs');
   graphBox.className = 'live-chart-wrap';
-  const today = localDayString(new Date());
+  const today = localDate(new Date());
   const daysWindow = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
-    return localDayString(d);
+    return localDate(d);
   });
   const dayData = daysWindow.map(day => {
-    const dayMeasurements = measurements.filter(m => localDayString(new Date(m.measuredAt)) === day);
+    const dayMeasurements = measurements.filter(m => localDate(m.measuredAt) === day);
     const hrValues = dayMeasurements.filter(m => m.type === 'heart_rate').map(m => Number(m.value));
     const stepValues = dayMeasurements.filter(m => m.type === 'steps').map(m => Number(m.value));
     const sleepValues = dayMeasurements.filter(m => m.type === 'sleep').map(m => Number(m.value));
     const dayEvents = [
-      ...events.filter(e => (e.occurredOn || localDayString(new Date(e.loggedAt))) === day),
+      ...events.filter(e => (e.occurredOn || localDate(e.loggedAt)) === day),
       ...(day === today ? result.entries : [])
     ];
     const activeMinutes = dayEvents
@@ -440,18 +472,20 @@ async function renderLiveResultsStack(result) {
       (e.kind === 'symptom' && /\b(?:chest|tightness|breathless|dizzy)\b/i.test(e.text)) ||
       (e.kind === 'activity' && /\b(?:stairs|run|workout|gym|exertion)\b/i.test(e.text))
     );
+    const hasLowSleep = sleepHours !== null && sleepHours < 6;
+    const hasAlert = hasExertionOrChest || hasLowSleep;
     const restingHr = hrValues.length ? Math.min(...hrValues) : null;
     const peakHr = hrValues.length ? Math.max(...hrValues) : null;
     const steps = stepValues.length ? stepValues.reduce((a, b) => a + b, 0) : 0;
-    return { day, label: day.slice(5), restingHr, peakHr, steps, activeMinutes, sleepHours, hasExertionOrChest };
+    return { day, label: day.slice(5), restingHr, peakHr, steps, activeMinutes, sleepHours, hasExertionOrChest, hasLowSleep, hasAlert };
   });
 
   const maxSteps = Math.max(8000, ...dayData.map(d => d.steps));
   const hrList = dayData.flatMap(d => [d.restingHr, d.peakHr].filter(v => v !== null));
   const minHr = Math.min(55, ...(hrList.length ? hrList : [60])) - 5;
   const maxHr = Math.max(115, ...(hrList.length ? hrList : [100])) + 10;
-  const W = 820, H = 270;
-  const pad = { left: 56, right: 54, top: 22, bottom: 38 };
+  const W = 880, H = 300;
+  const pad = { left: 58, right: 58, top: 28, bottom: 40 };
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
   const xAt = i => pad.left + (i + 0.5) * (plotW / 7);
@@ -465,86 +499,152 @@ async function renderLiveResultsStack(result) {
     if (text != null) node.textContent = text;
     return node;
   };
-
-  const legend = element('div', null, 'live-chart-legend');
-  for (const [cls, text] of [
-    ['steps', 'Daily Steps (bars)'],
-    ['hr', 'Heart Rate (bpm)'],
-    ['spike', 'Exertion / Chest Symptom'],
-    ['sleep', 'Sleep Hours'],
-    ['target', '7.5h Sleep Target']
-  ]) {
-    const item = element('span', text, 'legend-item ' + cls);
-    legend.append(item);
-  }
-
-  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'live-multi-svg', role: 'img', 'aria-label': '7-day heart rate, steps, and sleep trend chart' });
-  for (let i = 0; i <= 4; i++) {
-    const ratio = i / 4;
-    const y = pad.top + plotH * (1 - ratio);
-    svg.append(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#1d3a49', 'stroke-width': 1 }));
-    svg.append(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#8cb0bc', 'font-size': 11 }, format.format(Math.round(maxSteps * ratio))));
-    const hrTick = Math.round(minHr + (maxHr - minHr) * ratio);
-    svg.append(svgEl('text', { x: W - pad.right + 8, y: y + 4, 'text-anchor': 'start', fill: '#f5b851', 'font-size': 11 }, `${hrTick} bpm`));
-  }
-  const yTarget = ySleep(7.5);
-  svg.append(svgEl('line', { x1: pad.left, y1: yTarget, x2: W - pad.right, y2: yTarget, stroke: '#38bdf8', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
-  svg.append(svgEl('text', { x: pad.left + 6, y: yTarget - 5, fill: '#7dd3fc', 'font-size': 10.5, 'font-weight': 600 }, '7.5h sleep target'));
-
-  const tooltip = element('p', 'Hover or focus any day point to inspect heart rate, steps, active minutes, and sleep.', 'live-chart-tooltip');
-  tooltip.id = 'live-chart-tooltip';
-  const showTip = d => {
-    const hrTxt = d.restingHr !== null ? `${d.restingHr}${d.peakHr !== d.restingHr ? '–' + d.peakHr : ''} bpm` : 'No HR';
-    const sleepTxt = d.sleepHours !== null ? `${d.sleepHours.toFixed(1)}h sleep (vs 7.5h)` : 'No sleep reading';
-    const actTxt = d.activeMinutes ? ` · ${d.activeMinutes} active min` : '';
-    const flagTxt = d.hasExertionOrChest ? ' · Exertion/Symptom logged' : '';
-    tooltip.textContent = `${d.day === today ? 'Today (' + d.day + ')' : d.day}: ${hrTxt} · ${format.format(d.steps)} steps${actTxt} · ${sleepTxt}${flagTxt}`;
+  const smoothPath = pts => {
+    if (pts.length < 2) return '';
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1];
+      const [x1, y1] = pts[i];
+      const mx = (x0 + x1) / 2;
+      d += ` C ${mx.toFixed(1)} ${y0.toFixed(1)}, ${mx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    return d;
   };
 
-  const barW = Math.min(34, plotW / 7 * 0.48);
-  dayData.forEach((d, i) => {
-    const cx = xAt(i);
-    if (d.steps > 0) {
-      const yTop = ySteps(d.steps);
-      const bar = svgEl('rect', {
-        x: cx - barW / 2, y: yTop, width: barW, height: Math.max(2, pad.top + plotH - yTop),
-        rx: 4, fill: d.day === today ? '#2dd4bf' : '#147a6c', opacity: d.day === today ? 0.92 : 0.72, tabindex: 0
-      });
-      bar.addEventListener('pointerenter', () => showTip(d));
-      bar.addEventListener('focus', () => showTip(d));
-      svg.append(bar);
-    }
-    svg.append(svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', fill: d.day === today ? '#5eead4' : '#9bb8c2', 'font-size': 11.5, 'font-weight': d.day === today ? 700 : 500 }, d.day === today ? 'Today' : d.label));
-  });
+  function drawFilteredChart() {
+    const showSteps = liveChartFilter === 'all' || liveChartFilter === 'steps';
+    const showHr = liveChartFilter === 'all' || liveChartFilter === 'hr';
+    const showSleep = liveChartFilter === 'all' || liveChartFilter === 'sleep';
 
-  const sleepPts = dayData.map((d, i) => d.sleepHours !== null ? `${xAt(i)},${ySleep(d.sleepHours)}` : null).filter(Boolean);
-  if (sleepPts.length > 1) svg.append(svgEl('polyline', { fill: 'none', stroke: '#7dd3fc', 'stroke-width': 2.2, points: sleepPts.join(' ') }));
-  const hrPts = dayData.map((d, i) => d.peakHr !== null ? `${xAt(i)},${yHr(d.peakHr)}` : null).filter(Boolean);
-  if (hrPts.length > 1) svg.append(svgEl('polyline', { fill: 'none', stroke: '#f5b851', 'stroke-width': 2.5, points: hrPts.join(' ') }));
-
-  dayData.forEach((d, i) => {
-    const cx = xAt(i);
-    if (d.sleepHours !== null) {
-      const dot = svgEl('circle', { cx, cy: ySleep(d.sleepHours), r: 4, fill: '#38bdf8', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0 });
-      dot.addEventListener('pointerenter', () => showTip(d));
-      dot.addEventListener('focus', () => showTip(d));
-      svg.append(dot);
+    const pills = element('div', null, 'chart-filter-pills');
+    for (const [key, label] of [
+      ['all', 'All Metrics'],
+      ['hr', 'Heart Rate (bpm)'],
+      ['steps', 'Daily Steps'],
+      ['sleep', 'Sleep Duration (hrs)']
+    ]) {
+      const btn = element('button', label, 'chart-pill' + (liveChartFilter === key ? ' active' : ''));
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(liveChartFilter === key));
+      btn.onclick = () => {
+        liveChartFilter = key;
+        drawFilteredChart();
+      };
+      pills.append(btn);
     }
-    if (d.peakHr !== null) {
-      if (d.hasExertionOrChest) {
-        svg.append(svgEl('circle', { cx, cy: yHr(d.peakHr), r: 9, fill: 'none', stroke: '#fb7185', 'stroke-width': 2 }));
+
+    const legend = element('div', null, 'live-chart-legend');
+    const legendItems = [
+      showSteps && ['steps', 'Daily Steps (bars)'],
+      showHr && ['hr', 'Heart Rate (bpm)'],
+      showHr && ['spike', 'Symptom / Exertion Alert'],
+      showSleep && ['sleep', 'Sleep Duration (hrs)'],
+      showSleep && ['target', '7.5h Sleep Target']
+    ].filter(Boolean);
+    for (const [cls, text] of legendItems) legend.append(element('span', text, 'legend-item ' + cls));
+
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'live-multi-svg', role: 'img', 'aria-label': '7-day heart rate, steps, and sleep trend chart' });
+    // Highlight Today column
+    const todayIdx = dayData.findIndex(d => d.day === today);
+    if (todayIdx >= 0) {
+      const colW = plotW / 7;
+      svg.append(svgEl('rect', {
+        x: xAt(todayIdx) - colW / 2 + 2, y: pad.top, width: colW - 4, height: plotH,
+        rx: 8, fill: '#2dd4bf', opacity: 0.08
+      }));
+    }
+
+    for (let i = 0; i <= 4; i++) {
+      const ratio = i / 4;
+      const y = pad.top + plotH * (1 - ratio);
+      svg.append(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#1d3a49', 'stroke-width': 1 }));
+      const leftLabel = liveChartFilter === 'hr'
+        ? `${Math.round(minHr + (maxHr - minHr) * ratio)} bpm`
+        : liveChartFilter === 'sleep'
+          ? `${(10 * ratio).toFixed(1)}h`
+          : format.format(Math.round(maxSteps * ratio));
+      svg.append(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#8cb0bc', 'font-size': 11 }, leftLabel));
+      if (liveChartFilter === 'all') {
+        const hrTick = Math.round(minHr + (maxHr - minHr) * ratio);
+        svg.append(svgEl('text', { x: W - pad.right + 8, y: y + 4, 'text-anchor': 'start', fill: '#f5b851', 'font-size': 11 }, `${hrTick} bpm`));
       }
-      const dot = svgEl('circle', {
-        cx, cy: yHr(d.peakHr), r: d.hasExertionOrChest ? 5.5 : 4.5,
-        fill: d.hasExertionOrChest ? '#fb7185' : '#f5b851', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0
-      });
-      dot.addEventListener('pointerenter', () => showTip(d));
-      dot.addEventListener('focus', () => showTip(d));
-      svg.append(dot);
     }
-  });
 
-  graphBox.replaceChildren(legend, svg, tooltip);
+    if (showSleep) {
+      const yTarget = ySleep(7.5);
+      svg.append(svgEl('line', { x1: pad.left, y1: yTarget, x2: W - pad.right, y2: yTarget, stroke: '#38bdf8', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
+      svg.append(svgEl('text', { x: pad.left + 6, y: yTarget - 5, fill: '#7dd3fc', 'font-size': 10.5, 'font-weight': 600 }, '7.5h sleep target'));
+    }
+
+    const tooltip = element('p', 'Hover or focus any day point to inspect heart rate, steps, active minutes, and sleep.', 'live-chart-tooltip');
+    tooltip.id = 'live-chart-tooltip';
+    const showTip = d => {
+      const hrTxt = d.restingHr !== null ? `${d.restingHr}${d.peakHr !== d.restingHr ? '–' + d.peakHr : ''} bpm` : 'No HR';
+      const sleepTxt = d.sleepHours !== null ? `${d.sleepHours.toFixed(1)}h sleep (vs 7.5h)` : 'No sleep reading';
+      const actTxt = d.activeMinutes ? ` · ${d.activeMinutes} active min` : '';
+      const flagTxt = d.hasExertionOrChest ? ' · Alert: Symptom/Exertion logged' : d.hasLowSleep ? ' · Alert: Low sleep (<6h)' : '';
+      tooltip.textContent = `${d.day === today ? 'Today (' + d.day + ')' : d.day}: ${hrTxt} · ${format.format(d.steps)} steps${actTxt} · ${sleepTxt}${flagTxt}`;
+    };
+
+    const barW = Math.min(36, plotW / 7 * 0.48);
+    dayData.forEach((d, i) => {
+      const cx = xAt(i);
+      if (showSteps && d.steps > 0) {
+        const yTop = ySteps(d.steps);
+        const bar = svgEl('rect', {
+          x: cx - barW / 2, y: yTop, width: barW, height: Math.max(2, pad.top + plotH - yTop),
+          rx: 4, fill: d.day === today ? '#2dd4bf' : '#147a6c', opacity: d.day === today ? 0.94 : 0.72,
+          class: 'live-bar', tabindex: 0
+        });
+        bar.addEventListener('pointerenter', () => showTip(d));
+        bar.addEventListener('focus', () => showTip(d));
+        svg.append(bar);
+      }
+      svg.append(svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', fill: d.day === today ? '#5eead4' : '#9bb8c2', 'font-size': 11.5, 'font-weight': d.day === today ? 700 : 500 }, d.day === today ? 'Today' : d.label));
+    });
+
+    if (showSleep) {
+      const sleepPts = dayData.map((d, i) => d.sleepHours !== null ? [xAt(i), ySleep(d.sleepHours)] : null).filter(Boolean);
+      if (sleepPts.length > 1) svg.append(svgEl('path', { fill: 'none', stroke: '#7dd3fc', 'stroke-width': 2.3, class: 'live-line', d: smoothPath(sleepPts) }));
+    }
+    if (showHr) {
+      const hrPts = dayData.map((d, i) => d.peakHr !== null ? [xAt(i), yHr(d.peakHr)] : null).filter(Boolean);
+      if (hrPts.length > 1) svg.append(svgEl('path', { fill: 'none', stroke: '#f5b851', 'stroke-width': 2.6, class: 'live-line', d: smoothPath(hrPts) }));
+    }
+
+    dayData.forEach((d, i) => {
+      const cx = xAt(i);
+      if (showSleep && d.sleepHours !== null) {
+        const isTodayLow = d.day === today && d.hasLowSleep;
+        if (d.day === today) svg.append(svgEl('circle', { cx, cy: ySleep(d.sleepHours), r: 8, fill: 'none', stroke: isTodayLow ? '#fb7185' : '#38bdf8', 'stroke-width': 1.8 }));
+        const dot = svgEl('circle', { cx, cy: ySleep(d.sleepHours), r: 4.5, fill: isTodayLow ? '#fb7185' : '#38bdf8', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0 });
+        dot.addEventListener('pointerenter', () => showTip(d));
+        dot.addEventListener('focus', () => showTip(d));
+        svg.append(dot);
+      }
+      if (showHr && d.peakHr !== null) {
+        if (d.hasExertionOrChest || d.day === today) {
+          svg.append(svgEl('circle', { cx, cy: yHr(d.peakHr), r: 9.5, fill: 'none', stroke: d.hasExertionOrChest ? '#fb7185' : '#2dd4bf', 'stroke-width': 2 }));
+        }
+        const dot = svgEl('circle', {
+          cx, cy: yHr(d.peakHr), r: d.hasExertionOrChest ? 5.5 : 4.5,
+          fill: d.hasExertionOrChest ? '#fb7185' : '#f5b851', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0
+        });
+        dot.addEventListener('pointerenter', () => showTip(d));
+        dot.addEventListener('focus', () => showTip(d));
+        svg.append(dot);
+      }
+      if (d.day === today && d.hasAlert) {
+        const alertY = pad.top + 10;
+        svg.append(svgEl('circle', { cx, cy: alertY, r: 9, fill: '#fb7185' }));
+        svg.append(svgEl('text', { x: cx, y: alertY + 4, 'text-anchor': 'middle', fill: '#0c1d2a', 'font-size': 12, 'font-weight': 800 }, '!'));
+      }
+    });
+
+    graphBox.replaceChildren(pills, legend, svg, tooltip);
+  }
+
+  drawFilteredChart();
 
   const scope = get('insight-scope').value;
   try {
@@ -558,7 +658,7 @@ async function renderLiveResultsStack(result) {
   }
 
   stack.hidden = false;
-  stack.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (scroll) stack.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 get('follow-up-form').onsubmit = async event => {
@@ -681,7 +781,10 @@ get('review-form').onsubmit = async event => {
 };
 
 const voiceSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-if (!voiceSupported) setVoiceState('fallback', 'Text entry available');
+if (!voiceSupported) {
+  setVoiceState('fallback', 'Text entry available');
+  get('status').textContent = 'Voice dictation unavailable in this browser session — type or paste your note below.';
+}
 const capture = get('capture');
 const waveform = capture.querySelector('.wave');
 const bars = Array.from({ length: 19 }, (_, index) => {
@@ -698,7 +801,13 @@ const voice = setupVoice({
     get('example').disabled = get('extract').disabled = active;
   },
   onPhaseChange(phase, failed) {
-    const display = { starting: 'starting', listening: 'listening', stopping: 'finishing', idle: failed ? 'error' : 'ready' };
+    if (phase === 'idle' && failed) {
+      setVoiceState('fallback', 'Text entry available');
+      get('status').textContent = 'Voice dictation unavailable in this browser session — type or paste your note below.';
+      note.focus();
+      return;
+    }
+    const display = { starting: 'starting', listening: 'listening', stopping: 'finishing', idle: 'ready' };
     setVoiceState(display[phase]);
   },
   onTranscript({ text, active, final }) {

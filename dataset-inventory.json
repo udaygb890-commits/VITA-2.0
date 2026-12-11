@@ -1,0 +1,302 @@
+[
+  {
+    "name": "AQI and Lat Long of Countries.csv",
+    "rows": 16695,
+    "malformed": 302,
+    "columns": [
+      "Country",
+      "City",
+      "AQI Value",
+      "AQI Category",
+      "CO AQI Value",
+      "CO AQI Category",
+      "Ozone AQI Value",
+      "Ozone AQI Category",
+      "NO2 AQI Value",
+      "NO2 AQI Category",
+      "PM2.5 AQI Value",
+      "PM2.5 AQI Category",
+      "lat",
+      "lng"
+    ],
+    "missing": [
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302,
+      302
+    ]
+  },
+  {
+    "name": "Indian_Food_Nutrition_Processed.csv",
+    "rows": 1014,
+    "malformed": 0,
+    "columns": [
+      "Dish Name",
+      "Calories (kcal)",
+      "Carbohydrates (g)",
+      "Protein (g)",
+      "Fats (g)",
+      "Free Sugar (g)",
+      "Fibre (g)",
+      "Sodium (mg)",
+      "Calcium (mg)",
+      "Iron (mg)",
+      "Vitamin C (mg)",
+      "Folate (µg)"
+    ],
+    "missing": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      82,
+      82
+    ]
+  },
+  {
+    "name": "dailyActivity_merged.csv",
+    "rows": 457,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityDate",
+      "TotalSteps",
+      "TotalDistance",
+      "TrackerDistance",
+      "LoggedActivitiesDistance",
+      "VeryActiveDistance",
+      "ModeratelyActiveDistance",
+      "LightActiveDistance",
+      "SedentaryActiveDistance",
+      "VeryActiveMinutes",
+      "FairlyActiveMinutes",
+      "LightlyActiveMinutes",
+      "SedentaryMinutes",
+      "Calories"
+    ],
+    "missing": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "disease_medicine.csv",
+    "rows": 141,
+    "malformed": 0,
+    "columns": [
+      "Medicine_ID",
+      "Medicine_Name",
+      "Disease_ID",
+      "Medicine_Composition",
+      "Medicine_Description",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "missing": [
+      0,
+      1,
+      0,
+      20,
+      19,
+      141,
+      141,
+      141,
+      141
+    ]
+  },
+  {
+    "name": "heartrate_seconds_merged.csv",
+    "rows": 1154681,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "Time",
+      "Value"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "hourlyCalories_merged.csv",
+    "rows": 24084,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityHour",
+      "Calories"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "hourlyIntensities_merged.csv",
+    "rows": 24084,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityHour",
+      "TotalIntensity",
+      "AverageIntensity"
+    ],
+    "missing": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "hourlySteps_merged.csv",
+    "rows": 24084,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityHour",
+      "StepTotal"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "minuteCaloriesNarrow_merged.csv",
+    "rows": 1445040,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityMinute",
+      "Calories"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "minuteIntensitiesNarrow_merged.csv",
+    "rows": 1445040,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityMinute",
+      "Intensity"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "minuteMETsNarrow_merged.csv",
+    "rows": 1445040,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityMinute",
+      "METs"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "minuteSleep_merged.csv",
+    "rows": 198559,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "date",
+      "value",
+      "logId"
+    ],
+    "missing": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "minuteStepsNarrow_merged.csv",
+    "rows": 1445040,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "ActivityMinute",
+      "Steps"
+    ],
+    "missing": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "weightLogInfo_merged.csv",
+    "rows": 33,
+    "malformed": 0,
+    "columns": [
+      "Id",
+      "Date",
+      "WeightKg",
+      "WeightPounds",
+      "Fat",
+      "BMI",
+      "IsManualReport",
+      "LogId"
+    ],
+    "missing": [
+      0,
+      0,
+      0,
+      0,
+      31,
+      0,
+      0,
+      0
+    ]
+  }
+]

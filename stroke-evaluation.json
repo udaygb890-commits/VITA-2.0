@@ -1,0 +1,34 @@
+{
+  "training": [
+    3889,
+    199
+  ],
+  "holdout": [
+    972,
+    50
+  ],
+  "model": {
+    "accuracy": 0.7328767123287672,
+    "precision": 0.12709030100334448,
+    "recall": 0.76,
+    "f1": 0.2177650429799427,
+    "confusionMatrix": {
+      "tn": 711,
+      "fp": 261,
+      "fn": 12,
+      "tp": 38
+    }
+  },
+  "majorityBaseline": {
+    "accuracy": 0.9510763209393346,
+    "precision": 0,
+    "recall": 0,
+    "f1": 0,
+    "confusionMatrix": {
+      "tn": 972,
+      "fp": 0,
+      "fn": 50,
+      "tp": 0
+    }
+  }
+}

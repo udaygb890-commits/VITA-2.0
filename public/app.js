@@ -1,0 +1,1063 @@
+import { showFitbitChart, showWearableChart } from './chart-polish.js';
+import { setupVoice, speakText } from './voice.js';
+
+const get = id => document.getElementById(id);
+const labels = { meal: 'Meal', activity: 'Activity', symptom: 'Symptom', medication: 'Medication', sleep: 'Sleep', wellbeing: 'Well-being' };
+const note = get('note');
+const drafts = get('drafts');
+const format = new Intl.NumberFormat();
+let events = [];
+let days = [];
+let measurements = [];
+let conversation = [];
+let voiceActive = false;
+let selectedEntry = null;
+let resumedContext = [];
+let correctionSuggestion = null;
+let correction = null;
+let timelineRows = [];
+let timelineLimit = 30;
+let demoActive = false;
+let pendingSample = false;
+let insightRequest = 0;
+let historyRequest = 0;
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const supportsSpeech = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const measurementLabels = { steps: 'Steps', heart_rate: 'Heart rate', sleep: 'Sleep', spo2: 'Blood oxygen' };
+const measurementUnits = { steps: 'steps', heart_rate: 'bpm', sleep: 'min', spo2: '%' };
+const sourceLabels = { confirmed: 'User Logged', imported: 'Imported Wearable', fictional: 'Fictional Demo' };
+const typeIcons = { meal: '🍽️', activity: '🏃', symptom: '🩺', medication: '💊', sleep: '🌙', wellbeing: '✨', measurement: '⌚' };
+const voiceStateText = {
+  ready: 'Ready to listen',
+  starting: 'Waiting for microphone',
+  listening: 'Listening…',
+  finishing: 'Finishing transcript',
+  processing: 'Processing…',
+  clarification: 'Follow-up available',
+  review: 'Ready for review',
+  saved: 'Entries saved',
+  fallback: 'Offline fallback',
+  error: 'Voice / request error'
+};
+
+function setVoiceState(state, label) {
+  const capture = get('capture');
+  const pill = get('voice-state-pill');
+  if (capture) capture.dataset.voiceState = state;
+  get('review')?.setAttribute('aria-busy', String(state === 'processing'));
+  if (pill) {
+    pill.textContent = label || voiceStateText[state] || state;
+    pill.className = 'voice-state-pill ' + state;
+  }
+}
+
+(() => {
+  const greeting = get('hero-greeting');
+  if (!greeting) return;
+  const hour = new Date().getHours();
+  const salutation = hour < 12 ? 'Good morning.' : hour < 17 ? 'Good afternoon.' : 'Good evening.';
+  greeting.replaceChildren(document.createTextNode(salutation), document.createElement('br'), document.createTextNode('How was your day?'));
+})();
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function localDate(value) {
+  const date = new Date(value);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-');
+}
+
+async function api(path, data, method = data === undefined ? 'GET' : 'POST') {
+  const response = await fetch('/api/' + path, {
+    method,
+    ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+function addDraft(entry = { kind: 'meal', text: '' }) {
+  const row = element('div', null, 'draft');
+  const category = element('select');
+  for (const [key, label] of Object.entries(labels)) category.add(new Option(label, key));
+  category.value = entry.kind;
+  const text = element('textarea');
+  text.value = entry.text;
+  text.required = true;
+  text.maxLength = 4000;
+  text.rows = 2;
+  const date = element('input');
+  date.type = 'date';
+  date.value = entry.occurredOn || '';
+  const heading = element('div', null, 'voice-draft-head');
+  const type = element('strong', labels[entry.kind], 'voice-draft-type');
+  category.onchange = () => { type.textContent = labels[category.value]; };
+  const remove = element('button', 'Remove', 'secondary');
+  remove.type = 'button';
+  remove.onclick = () => row.remove();
+  heading.append(type, remove);
+  row.append(heading);
+  const fields = element('div', null, 'voice-draft-fields');
+  for (const [label, input] of [['Category', category], ['Event date (optional)', date], ['Details', text]]) {
+    const field = element('label', label);
+    field.append(input);
+    fields.append(field);
+  }
+  row.append(fields);
+  drafts.append(row);
+}
+
+const sampleJournalText = 'Today morning I had two idlis with sambar. I walked for 20 minutes before going to work. I slept for seven hours last night. Yesterday evening, I experienced chest tightness while climbing stairs. For dinner, I had rice, vegetables and chicken.';
+
+get('add').onclick = () => addDraft();
+get('type-manually').onclick = () => {
+  pendingSample = false;
+  note.focus();
+};
+get('example').onclick = () => {
+  pendingSample = false;
+  note.value = 'I had two idlis this morning. I walked home after work. During my workout I felt chest tightness. I slept for seven hours.';
+};
+note.addEventListener('input', () => {
+  if (note.value.trim() !== sampleJournalText) pendingSample = false;
+});
+if (supportsSpeech) get('sample-read-option').hidden = false;
+get('run-sample').onclick = async () => {
+  if (voiceActive || get('extract').disabled || get('save').disabled) return;
+  if (selectedEntry || resumedContext.length) get('clear-anchor').click();
+  get('run-sample').disabled = true;
+  try {
+    if (!demoActive) {
+      get('sample-status').textContent = 'Loading 7-day fictional baseline…';
+      const demo = await api('demo', { action: 'load', zone });
+      displayDemoState(demo);
+      get('timeline-type').value = 'all';
+      get('timeline-source').value = 'fictional';
+      get('insight-scope').value = 'fictional';
+      get('wearable-source').value = 'fictional';
+      const visitScope = get('visit-report-scope');
+      if (visitScope) visitScope.value = 'fictional';
+      await Promise.all([loadEvents(), loadMeasurements()]);
+    }
+    note.value = sampleJournalText;
+    get('gemini-consent').checked = true;
+    pendingSample = true;
+    get('sample-status').textContent = 'Running sample note through extraction…';
+    if (get('sample-read').checked) speakText(sampleJournalText);
+    get('note-form').requestSubmit();
+  } catch (error) {
+    get('sample-status').textContent = error.message;
+  } finally {
+    get('run-sample').disabled = false;
+  }
+};
+get('reset-sample').onclick = async () => {
+  const button = get('reset-sample');
+  button.disabled = true;
+  get('sample-status').textContent = 'Removing sample and demo records…';
+  try {
+    const { removed } = await api('sample/reset', { confirmed: true });
+    let removedDemo = false;
+    if (demoActive) {
+      const demo = await api('demo', { action: 'remove' });
+      displayDemoState(demo);
+      removedDemo = true;
+    }
+    pendingSample = false;
+    get('timeline-source').value = 'all';
+    get('insight-scope').value = 'personal';
+    get('wearable-source').value = 'imported';
+    const visitScope = get('visit-report-scope');
+    if (visitScope) visitScope.value = 'personal';
+    get('sample-status').textContent = removed || removedDemo
+      ? `Reset complete (${removed} sample record(s) removed${removedDemo ? ', 7-day demo cleared' : ''}).`
+      : 'No sample or demo records to remove.';
+    window.dispatchEvent(new Event('vita:records-changed'));
+    await Promise.all([loadEvents(), loadMeasurements()]);
+  } catch (error) {
+    get('sample-status').textContent = error.message;
+    button.disabled = false;
+  }
+};
+
+function showCandidates(result, fallbackText) {
+  drafts.replaceChildren();
+  result.entries.forEach(addDraft);
+  const discussionOnly = !result.entries.length && (result.confirmedEntry || result.correction);
+  if (!result.entries.length && !discussionOnly) addDraft({ kind: 'wellbeing', text: fallbackText });
+  get('review-form').hidden = Boolean(discussionOnly);
+  get('review').hidden = false;
+  get('sample-review-label').hidden = !pendingSample;
+  get('save').textContent = pendingSample ? 'Confirm & Update All Graphs' : 'Confirm and save';
+  const summaryNode = get('extraction-summary');
+  if (summaryNode) {
+    if (result.entries.length) {
+      const counts = Object.entries(labels).map(([kind, label]) => {
+        const count = result.entries.filter(item => item.kind === kind).length;
+        return count ? `${label} (${count})` : '';
+      }).filter(Boolean);
+      summaryNode.textContent = `Extracted ${result.entries.length} record(s): ${counts.join(', ')}`;
+      summaryNode.hidden = false;
+    } else {
+      summaryNode.hidden = true;
+    }
+  }
+  renderLiveAnalysisStrip(result.entries);
+  get('review-status').textContent = result.entries.length || discussionOnly ? '' : 'Choose a category for this note.';
+  const messages = get('conversation-messages');
+  if (messages) {
+    messages.replaceChildren(...conversation.map(turn => {
+      const bubble = element('article', null, 'voice-bubble user');
+      bubble.append(element('strong', 'You'), element('p', turn));
+      return bubble;
+    }));
+  }
+  const sourceNode = get('extraction-source');
+  if (result.source === 'gemini') {
+    sourceNode.textContent = 'Live Gemini AI · Review and confirm before saving';
+    sourceNode.className = 'small extraction-badge live';
+  } else {
+    const reason = result.fallback === 'unconfigured'
+      ? 'Gemini API key not configured'
+      : result.fallback === 'service-unavailable'
+        ? 'Gemini service unavailable'
+        : 'Local privacy mode';
+    sourceNode.textContent = `Offline Fallback (${reason}) · Review and confirm before saving`;
+    sourceNode.className = 'small extraction-badge offline';
+  }
+  window.dispatchEvent(new CustomEvent('vita:ai-source', { detail: result.source }));
+  setVoiceState(result.followUp ? 'clarification' : result.source !== 'gemini' && result.fallback ? 'fallback' : 'review');
+  get('conversation-reply').hidden = !result.reply;
+  get('conversation-reply-text').textContent = result.reply || '';
+  correctionSuggestion = result.correction || null;
+  get('correction-suggestion').hidden = !correctionSuggestion;
+  get('correction-comparison').textContent = correctionSuggestion
+    ? 'Suggested update: ' + correctionSuggestion.entry.text : '';
+  get('follow-up-form').hidden = !result.followUp;
+  get('follow-up-question').textContent = result.followUp || '';
+}
+
+function renderLiveAnalysisStrip(entries) {
+  const strip = get('live-analysis-strip');
+  if (!strip) return;
+  if (!entries?.length) {
+    strip.hidden = true;
+    strip.replaceChildren();
+    return;
+  }
+  const byKind = Object.entries(labels).map(([kind, label]) => {
+    const items = entries.filter(item => item.kind === kind);
+    return items.length ? `${label}: ${items.length}` : '';
+  }).filter(Boolean);
+  const latestSteps = measurements.find(item => item.type === 'steps');
+  const latestHr = measurements.find(item => item.type === 'heart_rate');
+  const latestSleep = measurements.find(item => item.type === 'sleep');
+  const hasChest = entries.some(item => item.kind === 'symptom' && /\bchest\b/i.test(item.text));
+  const historySymptoms = events.filter(item => item.kind === 'symptom').length;
+  const awarenessText = hasChest
+    ? 'Chest symptom detected — review conservative NHS/AHA escalation guidance below after saving.'
+    : historySymptoms
+      ? `Correlating with ${historySymptoms} prior symptom record(s) in your tracker history.`
+      : 'No concerning symptom flags detected in this note.';
+  const weekEvents = events.length + entries.length;
+  const cards = [
+    ['Extracted Live Input Breakdown', `${entries.length} items`, byKind.join(' · ') || 'Ready to confirm'],
+    ['Live Tracker & Wearable Trends', latestSteps ? `${format.format(latestSteps.value)} steps` : `${measurements.length} readings`,
+      [latestHr ? `${format.format(latestHr.value)} bpm` : '', latestSleep ? `${format.format(latestSleep.value)} min sleep` : ''].filter(Boolean).join(' · ') || 'Baseline wearable data'],
+    ["Today's Contextual Suggestions", hasChest ? 'Priority check' : 'Synced', awarenessText],
+    ['Updated Weekly Report Snapshot', `${weekEvents} total events`, `${entries.length} new + ${events.length} in 7-day history`]
+  ];
+  strip.replaceChildren(...cards.map(([label, headline, sub]) => {
+    const card = element('article', null, 'glance-card');
+    card.append(element('span', label, 'glance-label'), element('strong', headline), element('span', sub, 'glance-sub'));
+    return card;
+  }));
+  strip.hidden = false;
+}
+
+function setConversationAnchor(entry, historyNote) {
+  selectedEntry = entry || null;
+  get('conversation-anchor').hidden = !entry && !historyNote;
+  get('conversation-anchor-text').textContent = entry
+    ? 'Discussing a confirmed ' + labels[entry.kind].toLowerCase() + ' entry: ' + entry.text
+    : historyNote ? 'Continuing from: ' + historyNote : '';
+  const gemini = get('gemini-consent');
+  gemini.disabled = Boolean(entry || historyNote);
+  if (gemini.disabled) gemini.checked = false;
+}
+
+get('clear-anchor').onclick = () => {
+  resumedContext = [];
+  conversation = [];
+  setConversationAnchor(null);
+};
+
+function beginDiscussion(entry) {
+  if (voiceActive || get('extract').disabled || get('save').disabled) return;
+  resumedContext = [];
+  conversation = [];
+  get('review').hidden = true;
+  setConversationAnchor(entry);
+  get('capture').scrollIntoView({ block: 'center' });
+  note.focus({ preventScroll: true });
+}
+
+function conversationPayload(message, context = [], useSavedContext = false) {
+  const remember = get('remember-conversation').checked;
+  return {
+    note: message,
+    context,
+    demoConsent: get('gemini-consent').checked,
+    remember,
+    useSavedContext: remember && useSavedContext && !selectedEntry && !context.length,
+    ...(selectedEntry ? { entryId: selectedEntry.id } : {})
+  };
+}
+
+function compactConversation(messages) {
+  return messages.length <= 3 ? messages : [messages[0], ...messages.slice(-2)];
+}
+
+get('note-form').onsubmit = async event => {
+  event.preventDefault();
+  if (voiceActive || get('extract').disabled || get('save').disabled) return;
+  get('extract').disabled = true;
+  get('mic').disabled = true;
+  setVoiceState('processing');
+  get('status').textContent = 'Preparing suggestions…';
+  const submitted = note.value.trim();
+  const context = resumedContext.slice();
+  try {
+    const result = await api('conversation', conversationPayload(submitted, context, true));
+    conversation = compactConversation(context.concat(submitted));
+    if (result.confirmedEntry) setConversationAnchor(result.confirmedEntry);
+    get('follow-up-reply').value = '';
+    showCandidates(result, submitted);
+    get('status').textContent = '';
+    get('review').scrollIntoView({ block: 'start' });
+    if (get('remember-conversation').checked) refreshHistory();
+  } catch (error) {
+    setVoiceState('error');
+    get('status').textContent = error.message;
+  } finally {
+    get('extract').disabled = false;
+    get('mic').disabled = !voiceSupported;
+  }
+};
+
+get('follow-up-form').onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type=submit]');
+  if (voiceActive || get('extract').disabled || get('save').disabled || button.disabled) return;
+  const reply = get('follow-up-reply').value.trim();
+  if (!reply) return;
+  button.disabled = get('extract').disabled = get('save').disabled = get('mic').disabled = true;
+  setVoiceState('processing');
+  try {
+    const result = await api('conversation', conversationPayload(reply, conversation));
+    conversation = compactConversation(conversation.concat(reply));
+    if (result.confirmedEntry) setConversationAnchor(result.confirmedEntry);
+    showCandidates(result, reply);
+    get('follow-up-reply').value = '';
+    if (get('remember-conversation').checked) refreshHistory();
+  } catch (error) {
+    setVoiceState('error');
+    get('review-status').textContent = error.message;
+  } finally {
+    button.disabled = get('extract').disabled = get('save').disabled = false;
+    get('mic').disabled = !voiceSupported;
+  }
+};
+
+const speakQuestion = get('read-question');
+speakQuestion.hidden = !supportsSpeech;
+speakQuestion.onclick = () => speakText(get('follow-up-question').textContent);
+const speakReply = get('read-reply');
+speakReply.hidden = !supportsSpeech;
+speakReply.onclick = () => speakText(get('conversation-reply-text').textContent);
+
+async function refreshHistory() {
+  const history = get('conversation-history');
+  if (!history.open) return;
+  const request = ++historyRequest;
+  const box = get('conversation-turns');
+  box.textContent = 'Loading saved notes…';
+  try {
+    const { turns } = await api('conversation/thread');
+    if (request !== historyRequest) return;
+    const list = element('ol', null, 'thread-list');
+    turns.forEach((turn, index) => {
+      const item = element('li');
+      const continueButton = element('button', 'Continue', 'secondary');
+      continueButton.type = 'button';
+      continueButton.onclick = () => {
+        if (voiceActive || get('extract').disabled || get('save').disabled) return;
+        resumedContext = turns.slice(Math.max(index - 2, 0), index + 1).map(message => message.note);
+        get('remember-conversation').checked = true;
+        setConversationAnchor(events.find(entry => entry.id === turn.entryId), turn.note);
+        note.focus();
+      };
+      item.append(element('p', turn.note), element('small', new Date(turn.createdAt).toLocaleString()), continueButton);
+      list.append(item);
+    });
+    box.replaceChildren(turns.length ? list : element('p', 'No saved conversation.'));
+    get('clear-conversation').hidden = !turns.length;
+  } catch (error) {
+    if (request === historyRequest) box.textContent = error.message;
+  }
+}
+
+get('conversation-history').ontoggle = refreshHistory;
+get('clear-conversation').onclick = async () => {
+  const button = get('clear-conversation');
+  button.disabled = true;
+  try {
+    await api('conversation/thread', undefined, 'DELETE');
+    get('clear-anchor').click();
+    await refreshHistory();
+  } catch (error) {
+    get('conversation-turns').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+get('review-form').onsubmit = async event => {
+  event.preventDefault();
+  if (voiceActive || get('save').disabled || get('extract').disabled) return;
+  get('save').disabled = true;
+  get('mic').disabled = true;
+  try {
+    const entries = Array.from(drafts.children, row => ({
+      kind: row.querySelector('select').value,
+      text: row.querySelector('textarea').value,
+      occurredOn: row.querySelector('input').value || null
+    }));
+    const wasSample = pendingSample;
+    const { saved } = await api('events', { entries, confirmed: true, ...(wasSample ? { source: 'sample' } : {}) });
+    pendingSample = false;
+    get('review').hidden = true;
+    drafts.replaceChildren();
+    conversation = [];
+    resumedContext = [];
+    setConversationAnchor(null);
+    note.value = '';
+    setVoiceState('saved');
+    get('status').textContent = 'Saved ' + saved + (wasSample ? ' fictional sample entries.' : ' entries.');
+    if (wasSample) {
+      get('sample-status').textContent = `Saved ${saved} fictional sample record(s). All graphs and insights updated.`;
+      get('timeline-source').value = 'fictional';
+      get('insight-scope').value = 'fictional';
+      get('wearable-source').value = 'fictional';
+      const visitScope = get('visit-report-scope');
+      if (visitScope) visitScope.value = 'fictional';
+    }
+    window.dispatchEvent(new Event('vita:records-changed'));
+    await Promise.all([loadEvents(), loadMeasurements()]);
+  } catch (error) {
+    setVoiceState('error');
+    get(get('review').hidden ? 'status' : 'review-status').textContent = error.message;
+  } finally {
+    get('save').disabled = false;
+    get('mic').disabled = !voiceSupported;
+  }
+};
+
+const voiceSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+if (!voiceSupported) setVoiceState('fallback', 'Text entry available');
+const capture = get('capture');
+const waveform = capture.querySelector('.wave');
+const bars = Array.from({ length: 19 }, (_, index) => {
+  const bar = element('i');
+  bar.style.setProperty('--wave-index', index);
+  bar.style.setProperty('--wave-weight', 0.22 + Math.sin(index / 18 * Math.PI) * 0.78);
+  return bar;
+});
+waveform?.replaceChildren(...bars);
+const voice = setupVoice({
+  note, mic: get('mic'), state: get('mic-state'), status: get('status'),
+  onActiveChange(active) {
+    voiceActive = active;
+    get('example').disabled = get('extract').disabled = active;
+  },
+  onPhaseChange(phase, failed) {
+    const display = { starting: 'starting', listening: 'listening', stopping: 'finishing', idle: failed ? 'error' : 'ready' };
+    setVoiceState(display[phase]);
+  },
+  onTranscript({ text, active, final }) {
+    capture.classList.toggle('listening', active);
+    const panel = get('live-transcript');
+    panel.hidden = !active;
+    panel.dataset.transcriptState = final ? 'stable' : 'interim';
+    get('live-transcript-text').textContent = text || 'Start speaking.';
+  },
+  onAmplitude(sample) {
+    capture.toggleAttribute('data-audio-reactive', Boolean(sample));
+    capture.style.setProperty('--audio-level', sample?.level || 0);
+    bars.forEach((bar, index) => bar.style.setProperty('--wave-level', sample?.bars[index] || 0));
+  }
+});
+window.addEventListener('vita:view-changed', event => {
+  if (event.detail !== 'journal') voice?.stop();
+});
+
+async function loadEvents() {
+  events = await api('events');
+  get('reset-sample').disabled = !events.some(entry => entry.sample) && !demoActive;
+  renderTimeline();
+}
+
+function entryFields(entry) {
+  return { kind: entry.kind, text: entry.text, occurredOn: entry.occurredOn || null };
+}
+
+function openCorrection(candidate) {
+  const entry = events.find(item => item.id === candidate.id);
+  if (!entry || entry.source === 'fictional') {
+    get('review-status').textContent = 'This confirmed entry is no longer available for editing.';
+    return;
+  }
+  correction = candidate;
+  get('correction-original').textContent = 'Saved entry: ' + candidate.expected.text;
+  get('correction-kind').value = candidate.entry.kind;
+  get('correction-text').value = candidate.entry.text;
+  get('correction-date').value = candidate.entry.occurredOn || '';
+  get('correction-status').textContent = '';
+  get('correction-dialog').showModal();
+}
+
+for (const [value, label] of Object.entries(labels)) get('correction-kind').add(new Option(label, value));
+get('review-correction').onclick = () => { if (correctionSuggestion) openCorrection(correctionSuggestion); };
+get('cancel-correction').onclick = () => get('correction-dialog').close();
+get('correction-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!correction) return;
+  const button = get('save-correction');
+  button.disabled = true;
+  try {
+    await api('events/correct', {
+      id: correction.id,
+      confirmed: true,
+      expected: correction.expected,
+      entry: {
+        kind: get('correction-kind').value,
+        text: get('correction-text').value,
+        occurredOn: get('correction-date').value || null
+      }
+    });
+    get('correction-dialog').close();
+    correctionSuggestion = null;
+    get('correction-suggestion').hidden = true;
+    window.dispatchEvent(new Event('vita:records-changed'));
+    await loadEvents();
+    if (selectedEntry?.id === correction.id) setConversationAnchor(events.find(entry => entry.id === correction.id));
+    revealTimelineRecord('journal-' + correction.id);
+    get('timeline-count').textContent += ' · Correction saved';
+  } catch (error) {
+    const status = get('correction-dialog').open ? 'correction-status' : 'timeline-count';
+    get(status).textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function renderTimeline() {
+  const journalRows = events.map(entry => {
+    const logged = new Date(entry.loggedAt).toLocaleDateString();
+    const localLogged = localDate(entry.loggedAt);
+    return {
+      id: 'journal-' + entry.id,
+      type: entry.kind,
+      source: entry.source === 'fictional' ? 'fictional' : 'confirmed',
+      order: entry.occurredOn || entry.loggedAt,
+      day: entry.occurredOn || localLogged,
+      title: labels[entry.kind],
+      text: entry.text,
+      date: entry.occurredOn || 'Event date unknown · Logged ' + logged,
+      journal: entry
+    };
+  });
+  const wearableRows = measurements.map(entry => ({
+    id: 'measurement-' + entry.id,
+    type: 'measurement',
+    source: entry.source === 'fictional' ? 'fictional' : 'imported',
+    order: entry.measuredAt,
+    day: localDate(entry.measuredAt),
+    title: measurementLabels[entry.type],
+    text: format.format(entry.value) + ' ' + measurementUnits[entry.type],
+    date: new Date(entry.measuredAt).toLocaleString()
+  }));
+  timelineRows = [...journalRows, ...wearableRows].sort((a, b) => b.order.localeCompare(a.order));
+  drawTimeline();
+  report();
+  updateGlance();
+}
+
+function updateGlance(insightCount) {
+  const today = localDate(new Date());
+  const scope = get('insight-scope').value;
+  const fictional = scope === 'fictional';
+  const inScope = entry => (entry.source === 'fictional') === fictional;
+  const todayEvents = events.filter(entry => inScope(entry) && (entry.occurredOn || localDate(entry.loggedAt)) === today);
+  get('glance-entries').textContent = format.format(todayEvents.length);
+  get('glance-entries-sub').textContent = fictional ? 'Fictional demo' : 'Confirmed journal';
+  for (const [label, type] of [['hr', 'heart_rate'], ['steps', 'steps']]) {
+    const latest = measurements.find(item => inScope(item) && item.type === type);
+    get('glance-' + label).textContent = latest
+      ? format.format(latest.value) + (type === 'heart_rate' ? ' bpm' : '') : '—';
+    const origin = fictional ? 'Fictional demo' : 'Imported wearable';
+    const date = latest ? new Date(latest.measuredAt).toLocaleDateString() : 'No readings yet';
+    get('glance-' + label + '-sub').textContent = origin + ' · ' + date;
+  }
+  if (typeof insightCount === 'number') {
+    get('glance-alerts').textContent = format.format(insightCount);
+    get('glance-alerts-sub').textContent = fictional ? 'Fictional demo' : 'Confirmed journal and imports';
+  }
+}
+
+function drawTimeline() {
+  const type = get('timeline-type').value;
+  const source = get('timeline-source').value;
+  const dateFilter = get('timeline-date').value;
+  const matching = timelineRows.filter(entry =>
+    (type === 'all' || entry.type === type) &&
+    (source === 'all' || entry.source === source) &&
+    (!dateFilter || entry.day === dateFilter));
+  const page = matching.slice(0, timelineLimit);
+  get('events').replaceChildren(...page.map(entry => {
+    const row = element('article', null, 'item ' + entry.source);
+    row.id = entry.id;
+    row.dataset.day = entry.day;
+    row.dataset.kind = entry.type;
+    row.tabIndex = -1;
+    const heading = element('div', null, 'timeline-row-heading');
+    const icon = element('span', typeIcons[entry.type] || '•', 'timeline-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    heading.append(icon, element('strong', entry.title), element('span', sourceLabels[entry.source], 'record-source ' + entry.source));
+    row.append(heading, element('p', entry.text), element('div', entry.date, 'small'));
+    if (entry.journal && entry.source === 'confirmed') {
+      const actions = element('div', null, 'timeline-actions');
+      const discuss = element('button', 'Discuss', 'secondary');
+      const edit = element('button', 'Edit', 'secondary');
+      discuss.type = edit.type = 'button';
+      discuss.onclick = () => beginDiscussion(entry.journal);
+      edit.onclick = () => openCorrection({ id: entry.journal.id, entry: entryFields(entry.journal), expected: entryFields(entry.journal) });
+      actions.append(discuss, edit);
+      row.append(actions);
+    }
+    return row;
+  }));
+  if (!page.length) get('events').textContent = timelineRows.length
+    ? 'No records match the selected filters.' : 'Confirmed entries and imported measurements will appear here.';
+  get('timeline-count').textContent = matching.length ? 'Showing ' + page.length + ' of ' + matching.length + ' records' : '';
+  get('timeline-more').hidden = matching.length <= timelineLimit;
+}
+
+function revealTimelineRecord(id) {
+  const index = timelineRows.findIndex(row => row.id === id);
+  if (index < 0) return false;
+  if (!get(id)) {
+    get('timeline-type').value = get('timeline-source').value = 'all';
+    get('timeline-date').value = '';
+    timelineLimit = Math.max(30, index + 1);
+    drawTimeline();
+  }
+  const row = get(id);
+  row.scrollIntoView({ block: 'center' });
+  row.focus({ preventScroll: true });
+  return true;
+}
+
+for (const id of ['timeline-type', 'timeline-source', 'timeline-date']) get(id).onchange = () => {
+  timelineLimit = 30;
+  drawTimeline();
+};
+get('timeline-more').onclick = () => {
+  const previous = get('events').lastElementChild;
+  timelineLimit += 30;
+  drawTimeline();
+  if (previous) get(previous.id)?.nextElementSibling?.focus();
+};
+
+function renderInsight(insight) {
+  const article = element('article', null, 'insight-card ' + insight.severity);
+  const label = element('p', insight.severity === 'urgent' ? 'Time-sensitive guidance' : '', 'insight-label');
+  if (label.textContent) article.append(label);
+  article.append(element('h3', insight.title), element('p', insight.observation));
+  const details = element('dl');
+  details.append(element('dt', 'Limitations'), element('dd', insight.limitations),
+    element('dt', 'Next step'), element('dd', insight.nextStep));
+  article.append(details);
+  if (insight.evidence.length) {
+    const evidence = element('details', null, 'insight-evidence');
+    const list = element('ul');
+    const total = insight.evidenceCount || insight.evidence.length;
+    evidence.append(element('summary', 'Supporting records (' + insight.evidence.length +
+      (total > insight.evidence.length ? ' of ' + total : '') + ')'), list);
+    for (const record of insight.evidence) {
+      const item = element('li');
+      const id = record.kind + '-' + record.id;
+      const names = { journal: 'Journal entry', measurement: 'Wearable reading', instruction: 'Clinician instruction' };
+      const link = element('a', names[record.kind] || 'Record');
+      link.href = '#' + (record.kind === 'instruction' ? 'clinician-reports' : 'timeline');
+      link.onclick = event => {
+        if (record.kind === 'instruction') {
+          event.preventDefault();
+          window.dispatchEvent(new CustomEvent('vita:show-instruction', { detail: { id, source: record.source } }));
+        } else if (revealTimelineRecord(id)) event.preventDefault();
+      };
+      item.append(link, element('small', [sourceLabels[record.source] || record.source, record.date].filter(Boolean).join(' · ')),
+        element('p', record.text));
+      list.append(item);
+    }
+    article.append(evidence);
+  }
+  if (insight.sources?.length) {
+    const sources = element('ul', null, 'insight-sources');
+    for (const source of insight.sources) {
+      const item = element('li');
+      const link = element('a', source.label);
+      link.href = source.url;
+      link.rel = 'noopener noreferrer';
+      link.target = '_blank';
+      item.append(link);
+      sources.append(item);
+    }
+    article.append(sources);
+  }
+  return article;
+}
+
+async function refreshInsights() {
+  const request = ++insightRequest;
+  const status = get('insight-status');
+  const cards = get('insight-cards');
+  const scope = get('insight-scope').value;
+  const parameters = new URLSearchParams({ zone, scope });
+  status.textContent = 'Reviewing records…';
+  get('glance-alerts').textContent = '—';
+  get('glance-alerts-sub').textContent = 'Reviewing records…';
+  updateGlance();
+  cards.setAttribute('aria-busy', 'true');
+  cards.replaceChildren();
+  try {
+    const result = await api('insights?' + parameters);
+    if (request !== insightRequest) return;
+    status.textContent = result.insights.length ? (scope === 'fictional' ? 'Based on the fictional profile' : 'Based on confirmed journal entries and imports')
+      : 'There is not enough evidence for insights in this view yet.';
+    updateGlance(result.insights.length);
+    cards.replaceChildren(...result.insights.map(renderInsight));
+  } catch (error) {
+    if (request !== insightRequest) return;
+    status.textContent = error.message;
+    get('glance-alerts-sub').textContent = 'Insights unavailable';
+    const retry = element('button', 'Retry insights', 'secondary');
+    retry.type = 'button';
+    retry.onclick = refreshInsights;
+    cards.replaceChildren(retry);
+  } finally {
+    if (request === insightRequest) cards.removeAttribute('aria-busy');
+  }
+}
+
+get('insight-scope').onchange = refreshInsights;
+window.addEventListener('vita:records-changed', refreshInsights);
+refreshInsights();
+
+function displayDemoState(result) {
+  demoActive = result.active;
+  get('reset-sample').disabled = !events.some(entry => entry.sample) && !demoActive;
+  get('demo-toggle').textContent = result.active ? 'Remove 7-Day Fictional Demo Profile' : 'Load 7-Day Fictional Demo Profile';
+  get('demo-toggle').classList.toggle('secondary', result.active);
+  get('demo-status').textContent = result.active
+    ? 'Fictional records are active. Removing the profile clears only its example records.'
+    : 'Fictional demo profile is off.';
+}
+
+async function loadDemoState() {
+  try {
+    const result = await api('demo');
+    displayDemoState(result);
+    if (result.active) {
+      get('timeline-source').value = 'fictional';
+      get('insight-scope').value = 'fictional';
+      get('wearable-source').value = 'fictional';
+      const visitScope = get('visit-report-scope');
+      if (visitScope) visitScope.value = 'fictional';
+      window.dispatchEvent(new Event('vita:records-changed'));
+    }
+    get('demo-toggle').disabled = false;
+  } catch (error) {
+    get('demo-status').textContent = error.message;
+  }
+}
+
+get('demo-toggle').onclick = async () => {
+  const button = get('demo-toggle');
+  const action = demoActive ? 'remove' : 'load';
+  button.disabled = true;
+  get('demo-status').textContent = demoActive ? 'Removing the fictional profile…' : 'Loading the fictional profile…';
+  try {
+    const result = await api('demo', { action, zone });
+    displayDemoState(result);
+    get('timeline-type').value = 'all';
+    get('timeline-date').value = '';
+    get('timeline-source').value = result.active ? 'fictional' : 'all';
+    get('insight-scope').value = result.active ? 'fictional' : 'personal';
+    get('wearable-source').value = result.active ? 'fictional' : 'imported';
+    const visitScope = get('visit-report-scope');
+    if (visitScope) visitScope.value = result.active ? 'fictional' : 'personal';
+    timelineLimit = 30;
+    window.dispatchEvent(new Event('vita:records-changed'));
+    await Promise.all([loadEvents(), loadMeasurements()]);
+  } catch (error) {
+    get('demo-status').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+loadDemoState();
+
+function report() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - Number(get('period').value) + 1);
+  const recent = events.filter(entry => entry.source !== 'fictional' && new Date(entry.loggedAt) >= start);
+  get('report').replaceChildren(element('p', recent.length + ' confirmed entries'));
+  for (const [kind, label] of Object.entries(labels)) {
+    const count = recent.filter(entry => entry.kind === kind).length;
+    if (count) get('report').append(element('div', label + ' · ' + count, 'item'));
+  }
+  const withActivity = recent.filter(entry => entry.kind === 'symptom'
+    && /\b(?:during|while)\b/i.test(entry.text)
+    && /\b(?:workout|gym|bench press|exercise|walk(?:ing)?|running|cycling)\b/i.test(entry.text));
+  get('awareness').textContent = withActivity.length
+    ? 'Your journal has ' + withActivity.length + (withActivity.length === 1 ? ' symptom entry' : ' symptom entries')
+      + ' mentioning a symptom during activity.'
+    : '';
+  const inPeriod = measurements.filter(entry => entry.source !== 'fictional' && new Date(entry.measuredAt) >= start && new Date(entry.measuredAt) <= new Date());
+  const summary = Object.keys(measurementLabels).flatMap(type => {
+    const count = inPeriod.filter(entry => entry.type === type).length;
+    return count ? [measurementLabels[type] + ' (' + count + ')'] : [];
+  });
+  get('wearable-report').textContent = summary.length
+    ? 'Measured in this period · ' + summary.join(', ')
+    : 'No imported measurements recorded in this period.';
+}
+get('period').onchange = report;
+loadEvents().catch(error => { get('events').textContent = error.message; });
+
+function summaryText() {
+  const period = get('period').selectedOptions[0].textContent;
+  const counts = Array.from(get('report').children, node => node.textContent);
+  return ['VITA journal summary', period, new Date().toLocaleDateString(), '', 'Journal entries by logged date',
+    ...counts, get('awareness').textContent, '', 'Wearable measurements by recorded date',
+    get('wearable-report').textContent].join('\n');
+}
+
+get('download-report').onclick = () => {
+  const url = URL.createObjectURL(new Blob([summaryText()], { type: 'text/plain;charset=utf-8' }));
+  const link = element('a');
+  link.href = url;
+  link.download = 'vita-summary.txt';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+  const button = get('read-report');
+  button.hidden = false;
+  let current = null;
+  button.onclick = () => {
+    if (current) {
+      current = null;
+      speechSynthesis.cancel();
+      button.textContent = 'Read summary aloud';
+      return;
+    }
+    const speech = new SpeechSynthesisUtterance(summaryText());
+    speech.lang = 'en';
+    speech.onend = speech.onerror = () => {
+      if (current !== speech) return;
+      current = null;
+      button.textContent = 'Read summary aloud';
+    };
+    current = speech;
+    button.textContent = 'Stop reading';
+    speechSynthesis.speak(speech);
+  };
+}
+
+async function loadMeasurements() {
+  measurements = await api('measurements');
+  get('measurements').textContent = format.format(measurements.length) + ' imported measurements';
+  const fictional = measurements.filter(entry => entry.source === 'fictional').length;
+  if (fictional) {
+    get('measurements').textContent = format.format(measurements.length - fictional) + ' imported · ' +
+      format.format(fictional) + ' fictional readings';
+  }
+  const type = get('wearable-type');
+  const previousType = type.value;
+  type.replaceChildren(...Object.entries(measurementLabels)
+    .filter(([key]) => measurements.some(entry => entry.type === key))
+    .map(([key, label]) => new Option(label, key)));
+  if ([...type.options].some(option => option.value === previousType)) type.value = previousType;
+  get('wearable-trend').hidden = !measurements.length;
+  updateWearableTrend();
+  renderTimeline();
+}
+loadMeasurements().catch(error => { get('measurements').textContent = error.message; });
+
+let trendPoints = [];
+
+function updateWearableTrend() {
+  const minimum = new Date();
+  const range = get('wearable-range').value;
+  minimum.setHours(0, 0, 0, 0);
+  if (range !== 'all') minimum.setDate(minimum.getDate() - Number(range) + 1);
+  const selectedType = get('wearable-type').value;
+  const selectedSource = get('wearable-source').value;
+  trendPoints = measurements.filter(entry => entry.type === selectedType &&
+    (entry.source === 'fictional' ? 'fictional' : 'imported') === selectedSource &&
+    (range === 'all' || (new Date(entry.measuredAt) >= minimum && new Date(entry.measuredAt) <= new Date())))
+    .slice(0, 300).reverse();
+  const options = get('wearable-point');
+  options.replaceChildren(...trendPoints.map((entry, index) => new Option(new Date(entry.measuredAt).toLocaleString(), index)));
+  options.disabled = !trendPoints.length;
+  if (trendPoints.length) options.value = trendPoints.length - 1;
+  drawWearableTrend();
+}
+
+function drawWearableTrend() {
+  const selectedIndex = Number(get('wearable-point').value);
+  const detail = get('wearable-detail');
+  get('wearable-chart').hidden = !trendPoints.length;
+  showWearableChart(trendPoints, selectedIndex);
+  if (!trendPoints.length) {
+    detail.textContent = 'No measurements match these filters.';
+    return;
+  }
+  const selected = trendPoints[selectedIndex];
+  const unit = measurementUnits[selected.type];
+  detail.textContent = new Date(selected.measuredAt).toLocaleString() + ' · ' + format.format(selected.value) + ' ' + unit +
+    ' · ' + sourceLabels[selected.source === 'fictional' ? 'fictional' : 'imported'];
+}
+
+get('wearable-type').onchange = get('wearable-range').onchange = get('wearable-source').onchange = updateWearableTrend;
+get('wearable-point').onchange = drawWearableTrend;
+
+get('wearable-form').onsubmit = async event => {
+  event.preventDefault();
+  const file = get('wearable-file').files[0];
+  const status = get('wearable-status');
+  if (!file || file.size > 96_000) {
+    status.textContent = 'Choose a CSV smaller than 96 KB.';
+    return;
+  }
+  const button = get('wearable-import');
+  button.disabled = true;
+  status.textContent = 'Importing…';
+  try {
+    const result = await api('measurements/import', { csv: await file.text() });
+    status.textContent = 'Imported ' + result.saved + ' · Skipped ' + result.duplicates + ' duplicates';
+    event.target.reset();
+    get('wearable-source').value = 'imported';
+    window.dispatchEvent(new Event('vita:records-changed'));
+    await loadMeasurements();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+api('evaluation').then(result => {
+  const region = get('evaluation');
+  const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
+  const table = element('table');
+  const header = table.createTHead().insertRow();
+  for (const label of ['Model', 'Accuracy', 'Precision', 'Recall', 'F1', 'True negative', 'False positive', 'False negative', 'True positive']) {
+    const cell = element('th', label);
+    cell.scope = 'col';
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const [name, scores] of [['Naïve Bayes', result.model], ['Majority baseline', result.majorityBaseline]]) {
+    const row = body.insertRow();
+    const label = element('th', name);
+    label.scope = 'row';
+    row.append(label);
+    const values = ['accuracy', 'precision', 'recall', 'f1'].map(key => percent.format(scores[key]));
+    values.push(...['tn', 'fp', 'fn', 'tp'].map(key => format.format(scores.confusionMatrix[key])));
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  const wrapper = element('div', null, 'table-wrap');
+  wrapper.tabIndex = 0;
+  wrapper.setAttribute('role', 'region');
+  wrapper.setAttribute('aria-label', 'Stroke dataset baseline metrics and confusion matrix');
+  wrapper.append(table);
+  region.replaceChildren(element('p', format.format(result.holdout[0] + result.holdout[1]) +
+    ' held-out records · ' + format.format(result.holdout[1]) + ' stroke-positive'), wrapper);
+}).catch(error => { get('evaluation').textContent = error.message; });
+
+function drawChart() {
+  if (!days.length) return;
+  const selected = Number(get('day').value);
+  showFitbitChart(days);
+  const record = days[selected];
+  get('day-detail').textContent = record.date + ' · ' + format.format(record.averageSteps) +
+    ' mean steps from ' + record.count + ' records.';
+}
+
+get('day').onchange = drawChart;
+api('analytics').then(data => {
+  days = data.days;
+  for (const [value, label] of [[data.participants, 'Participants'], [data.activityRows, 'Daily records'], [data.averageSteps, 'Mean daily steps']]) {
+    const card = element('span');
+    card.append(element('strong', value == null ? '—' : format.format(value)), document.createTextNode(label));
+    get('metrics').append(card);
+  }
+  days.forEach((entry, index) => get('day').add(new Option(entry.date, index)));
+  get('day').disabled = !days.length;
+  drawChart();
+}).catch(error => { get('metrics').textContent = error.message; });
+
+get('food-form').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const foods = await api('foods?q=' + encodeURIComponent(get('food').value));
+    get('foods').replaceChildren(...(foods.length ? foods : ['No matching dishes.']).map(food => element('li', food)));
+  } catch (error) {
+    get('foods').textContent = error.message;
+  }
+};
+
+get('inventory').onclick = async () => {
+  get('inventory').disabled = true;
+  get('sources').textContent = 'Scanning CSVs…';
+  try {
+    const sources = await api('datasets');
+    get('sources').replaceChildren(...sources.map(source => {
+      const item = element('details');
+      item.append(element('summary', source.name + ' · ' + format.format(source.rows) + ' records'));
+      item.append(element('p', 'Records with unexpected field counts: ' + format.format(source.malformed)));
+      const fields = element('ul');
+      source.columns.forEach((column, index) => fields.append(element('li',
+        (column || 'Unnamed column ' + (index + 1)) + ' · ' + format.format(source.missing[index]) + ' missing')));
+      item.append(fields);
+      return item;
+    }));
+  } catch (error) {
+    get('sources').textContent = error.message;
+  } finally {
+    get('inventory').disabled = false;
+  }
+};

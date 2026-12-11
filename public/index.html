@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VITA | Your health, one conversation at a time</title>
+    <meta name="description" content="Your health, one conversation at a time. A voice-first health journal with evidence-linked insights, visit reports, and a public dataset explorer.">
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/shell.css">
+    <link rel="stylesheet" href="/voice.css">
+    <link rel="stylesheet" href="/views.css">
+    <script type="module" src="/app.js"></script>
+    <script type="module" src="/intelligence.js"></script>
+    <script type="module" src="/reports.js"></script>
+    <script type="module" src="/shell.js"></script>
+    <script type="module" src="/timeline-polish.js"></script>
+  </head>
+  <body>
+    <aside id="workspace-sidebar" aria-label="Workspace navigation"></aside>
+    <header id="workspace-topbar"></header>
+    <main id="workspace-main">
+      <section id="overview" data-view="overview" aria-label="Workspace overview"></section>
+      <section id="settings" data-view="settings" aria-label="Workspace settings"></section>
+      <section id="journal" class="hero voice-hero" data-view="journal">
+        <div class="hero-copy">
+          <p class="eyebrow">VITA · VOICE HEALTH JOURNAL</p>
+          <h1 id="hero-greeting">How was<br>your day?</h1>
+          <p class="hero-tagline">Your health, one conversation at a time.</p>
+          <p>Talk through your meals, movement, sleep, medications, and symptoms. Review every extracted entry before it is saved.</p>
+          <p class="demo-label"><span aria-hidden="true"></span> Local-first · Confirmation required</p>
+        </div>
+        <div class="capture" id="capture" data-voice-state="ready">
+          <div class="voice-status-bar">
+            <span id="voice-state-pill" class="voice-state-pill ready" aria-live="polite">Ready to listen</span>
+          </div>
+          <div class="record">
+            <div class="voice-orb-shell">
+            <button id="mic" class="mic" type="button" aria-label="Start microphone" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+            </button>
+            </div>
+            <span id="mic-state" aria-live="polite">Tap to speak</span>
+            <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div id="live-transcript" class="live-transcript" hidden>
+            <strong>Live transcript</strong>
+            <p id="live-transcript-text">Start speaking.</p>
+          </div>
+          <form id="note-form">
+            <div id="conversation-anchor" class="conversation-anchor" hidden>
+              <p id="conversation-anchor-text"></p><button class="secondary" id="clear-anchor" type="button">Clear entry context</button>
+            </div>
+            <label for="note">Your note</label>
+            <textarea id="note" maxlength="4000" rows="4" required placeholder="I had two idlis this morning. I walked home after work."></textarea>
+            <label class="consent"><input id="remember-conversation" type="checkbox"> Keep this conversation in this workspace</label>
+            <label class="consent"><input id="gemini-consent" type="checkbox" checked> Allow Gemini to process this fictional conversation</label>
+            <div class="actions"><button class="secondary" id="type-manually" type="button">Type Manually</button><button class="secondary" id="example" type="button">Try an example</button><button id="extract" type="submit">Review entries</button></div>
+          </form>
+          <div class="sample-controls">
+            <div class="sample-heading">
+              <div><strong>Fictional sample test</strong><p>Try the real extraction flow with a sample journal. Confirmed samples stay in fictional views.</p></div>
+              <button id="run-sample" type="button" class="sample-run">Run Sample Test</button>
+            </div>
+            <div class="sample-options">
+              <label id="sample-read-option" class="consent" hidden><input id="sample-read" type="checkbox"> Read the sample aloud</label>
+              <button id="reset-sample" type="button" class="secondary" disabled>Reset Sample</button>
+            </div>
+            <p id="sample-status" class="small" role="status"></p>
+          </div>
+          <p id="status" class="small" role="status"></p>
+          <details id="conversation-history" class="conversation-history">
+            <summary>Saved conversation</summary>
+            <p class="small">Saved notes stay in this workspace. Choose a note to continue the local thread.</p>
+            <div id="conversation-turns" aria-live="polite"></div>
+            <button id="clear-conversation" class="secondary" type="button" hidden>Clear saved conversation</button>
+          </details>
+        </div>
+      </section>
+      <section id="today-summary" class="glance-grid" aria-label="Today's health summary" data-view="journal">
+        <article class="glance-card">
+          <span class="glance-label">Today's entries</span>
+          <strong id="glance-entries">—</strong>
+          <span class="glance-sub" id="glance-entries-sub">Loading journal…</span>
+        </article>
+        <article class="glance-card">
+          <span class="glance-label">Latest heart rate</span>
+          <strong id="glance-hr">—</strong>
+          <span class="glance-sub" id="glance-hr-sub">Loading readings…</span>
+        </article>
+        <article class="glance-card">
+          <span class="glance-label">Latest steps</span>
+          <strong id="glance-steps">—</strong>
+          <span class="glance-sub" id="glance-steps-sub">Loading readings…</span>
+        </article>
+        <article class="glance-card">
+          <span class="glance-label">Preventive awareness</span>
+          <strong id="glance-alerts">—</strong>
+          <span class="glance-sub" id="glance-alerts-sub">Reviewing records…</span>
+        </article>
+      </section>
+      <section id="review" class="panel" data-view="journal" hidden>
+        <h2>Review your entries</h2>
+        <p>Edit the details, remove any mistaken entries, and add dates where you know them.</p>
+        <p id="extraction-source" class="small"></p>
+        <p id="sample-review-label" class="record-source fictional" hidden>Fictional demonstration · Sample session</p>
+        <p id="extraction-summary" class="conversation-anchor" hidden></p>
+        <div id="live-analysis-strip" class="glance-grid" hidden aria-label="Live input and tracker analysis"></div>
+        <div id="conversation-messages" class="voice-messages" aria-label="Current conversation"></div>
+        <div id="conversation-reply" class="conversation-anchor" hidden>
+          <p id="conversation-reply-text"></p>
+          <button id="read-reply" type="button" class="secondary" hidden>Read response aloud</button>
+        </div>
+        <div id="correction-suggestion" class="conversation-anchor" hidden>
+          <p id="correction-comparison"></p>
+          <button id="review-correction" type="button" class="secondary">Review this correction</button>
+        </div>
+        <form id="follow-up-form" class="follow-up" hidden>
+          <label for="follow-up-reply" id="follow-up-question"></label>
+          <div class="actions"><input id="follow-up-reply" type="text" maxlength="1000" placeholder="Add a detail" required><button type="submit">Regenerate drafts</button><button id="follow-up-mic" type="button" class="secondary" aria-pressed="false">Speak reply</button><button id="read-question" type="button" class="secondary" hidden>Read aloud</button></div>
+          <p id="follow-up-mic-state" class="small" hidden></p>
+        </form>
+        <form id="review-form"><div id="drafts"></div><div class="actions"><button class="secondary" id="add" type="button">Add entry</button><button id="save" type="submit">Confirm and save</button></div></form>
+        <p id="review-status" class="small" role="status"></p>
+      </section>
+      <section id="demo-profile" class="demo-profile panel" data-view="overview settings">
+        <div><p class="eyebrow">FICTIONAL DEMO DATA</p><h2>Explore seven days of example records</h2><p>Load a fictional journal and wearable readings to explore multi-day insights, charts, and visit reports.</p></div>
+        <div class="demo-controls"><button id="demo-toggle" type="button" disabled>Load 7-Day Fictional Demo Profile</button><p id="demo-status" class="small" role="status">Checking profile…</p></div>
+      </section>
+      <section id="preventive-insights" class="panel" data-view="preventive-insights">
+        <div class="panel-heading">
+          <div><p class="eyebrow">LONGITUDINAL AWARENESS</p><h2>Health insights</h2></div>
+          <div><label for="insight-scope">Records to analyse</label><select id="insight-scope"><option value="personal">User Logged &amp; Imported Wearable</option><option value="fictional">Fictional Demo</option></select></div>
+        </div>
+        <p id="insight-status" class="small" role="status">Reviewing records…</p>
+        <div id="insight-cards" class="insight-cards"></div>
+      </section>
+      <div class="columns" id="timeline" data-view="timeline">
+        <section class="panel">
+          <p class="eyebrow">JOURNAL & WEARABLES</p><h2>Health timeline</h2>
+          <div class="filter-row timeline-filters">
+            <div><label for="timeline-type">Record type</label><select id="timeline-type"><option value="all">All types</option><option value="meal">Meals</option><option value="activity">Activity</option><option value="symptom">Symptoms</option><option value="medication">Medication</option><option value="sleep">Sleep</option><option value="wellbeing">Well-being</option><option value="measurement">Wearable readings</option></select></div>
+            <div><label for="timeline-source">Source</label><select id="timeline-source"><option value="all">All sources</option><option value="confirmed">User Logged</option><option value="imported">Imported Wearable</option><option value="fictional">Fictional Demo</option></select></div>
+            <div><label for="timeline-date">Date</label><input id="timeline-date" type="date" aria-label="Filter timeline by date"></div>
+          </div>
+          <p id="timeline-count" class="small" role="status"></p>
+          <div id="events">Loading journal…</div>
+          <button id="timeline-more" class="secondary" type="button" hidden>Show more records</button>
+        </section>
+        <section class="panel"><h2>Journal summary</h2><label for="period">Logged within</label>
+          <select id="period"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select>
+          <div id="report"></div><p id="awareness"></p>
+          <h3>Wearable measurements</h3><p id="wearable-report"></p>
+          <div class="actions">
+            <button id="download-report" class="secondary" type="button">Download summary</button>
+            <button id="read-report" class="secondary" type="button" hidden>Read summary aloud</button>
+          </div>
+        </section>
+      </div>
+      <section id="clinician-reports" class="panel" data-view="medical-documents reports" aria-label="Clinician instructions and reports"></section>
+      <section id="wearables" class="panel" data-view="wearables">
+        <p class="eyebrow">LOCAL CSV IMPORTS</p>
+        <h2>Wearable imports</h2>
+        <p>Import up to 2,000 measurements with <code>timestamp,type,value</code> columns. Use fictional data in the demo.</p>
+        <form id="wearable-form">
+          <label for="wearable-file">Wearable CSV</label>
+          <div class="actions">
+            <input id="wearable-file" type="file" accept=".csv,text/csv" required>
+            <button id="wearable-import" type="submit">Import measurements</button>
+          </div>
+        </form>
+        <p><a href="/sample-wearable.csv" download>Download a fictional sample CSV</a></p>
+        <p id="wearable-status" class="small" role="status"></p>
+        <div id="measurements">Loading measurements…</div>
+        <div id="wearable-trend" hidden>
+          <h3>Measurement trends</h3>
+          <div class="filter-row">
+            <div><label for="wearable-type">Measurement</label><select id="wearable-type"></select></div>
+            <div><label for="wearable-range">Recorded within</label><select id="wearable-range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all" selected>All dates</option></select></div>
+            <div><label for="wearable-source">Source</label><select id="wearable-source"><option value="imported">Imported CSV</option><option value="fictional">Fictional profile</option></select></div>
+          </div>
+          <div class="chart-frame"><canvas id="wearable-chart" width="880" height="240" role="img" aria-label="Wearable measurements by recording time"></canvas><output id="wearable-tooltip" class="chart-tooltip" hidden></output></div>
+          <label for="wearable-point">Explore a measurement</label><select id="wearable-point"></select>
+          <p id="wearable-detail" role="status"></p>
+        </div>
+      </section>
+      <section id="health-intelligence" class="panel" data-view="intelligence" aria-label="Healthcare dataset intelligence"></section>
+      <section id="intelligence" class="panel" data-view="intelligence">
+        <p class="eyebrow">KAGGLE DATA EXPLORER</p>
+        <h2>Historical Fitbit activity</h2>
+        <p>Daily step counts from the supplied Fitbit sample. Each day shows the mean across its available participant records.</p>
+        <div id="metrics" class="metrics" role="status"></div>
+        <div class="filter-row">
+          <div><label for="fitbit-range">Observed dates</label><select id="fitbit-range"><option value="all">Full sample</option><option value="14">Last 14 observed dates</option><option value="7">Last 7 observed dates</option></select></div>
+          <div><label for="day">Explore a date</label><select id="day" disabled></select></div>
+        </div>
+        <div class="chart-frame"><canvas id="chart" width="880" height="235" aria-label="Historical mean steps by day" role="img"></canvas><output id="fitbit-tooltip" class="chart-tooltip" hidden></output></div>
+        <p id="day-detail" role="status"></p>
+      </section>
+      <section class="panel" data-view="intelligence">
+        <h2>Stroke dataset model evaluation</h2>
+        <p>The held-out experiment classifies the recorded stroke label using demographics and health measures. The dataset has no symptom fields.</p>
+        <div id="evaluation" role="status">Loading results…</div>
+      </section>
+      <div class="columns" data-view="intelligence">
+        <section class="panel"><h2>Indian food reference</h2>
+          <form id="food-form"><label for="food">Dish name</label><div class="actions"><input type="search" id="food" minlength="2" maxlength="100" required placeholder="Search for idli"><button type="submit">Find dishes</button></div></form>
+          <ul id="foods"></ul>
+        </section>
+        <section class="panel"><h2>Dataset inventory</h2><p>Inspect row counts, column names, and missing fields across the supplied CSVs.</p><button id="inventory" type="button">Scan datasets</button><div id="sources" aria-live="polite"></div></section>
+      </div>
+    </main>
+    <dialog id="correction-dialog" aria-labelledby="correction-title">
+      <form id="correction-form">
+        <h2 id="correction-title">Correct a confirmed entry</h2>
+        <p id="correction-original"></p>
+        <label for="correction-kind">Category</label><select id="correction-kind"></select>
+        <label for="correction-text">Updated details</label><textarea id="correction-text" maxlength="4000" rows="4" required></textarea>
+        <label for="correction-date">Event date (optional)</label><input id="correction-date" type="date">
+        <p id="correction-status" class="small" role="status"></p>
+        <div class="actions"><button id="cancel-correction" class="secondary" type="button">Cancel</button><button id="save-correction" type="submit">Confirm correction</button></div>
+      </form>
+    </dialog>
+    <footer id="workspace-footer">VITA · Datathon educational prototype</footer>
+  </body>
+</html>

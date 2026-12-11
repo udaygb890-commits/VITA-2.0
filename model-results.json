@@ -1,0 +1,685 @@
+{
+  "seed": 42,
+  "sklearn": "1.10.0",
+  "studies": [
+    {
+      "title": "Diabetes health indicators",
+      "file": "diabetes_012_health_indicators_BRFSS2015.csv",
+      "target": "Diabetes_012",
+      "labels": [
+        "No diabetes or pregnancy only",
+        "Prediabetes",
+        "Diabetes"
+      ],
+      "rows": 253680,
+      "classCounts": [
+        213703,
+        4631,
+        35346
+      ],
+      "trainCounts": [
+        170963,
+        3705,
+        28277
+      ],
+      "holdoutCounts": [
+        42740,
+        926,
+        7069
+      ],
+      "identicalPredictorRows": 25772,
+      "features": [
+        "HighBP",
+        "HighChol",
+        "CholCheck",
+        "BMI",
+        "Smoker",
+        "Stroke",
+        "HeartDiseaseorAttack",
+        "PhysActivity",
+        "Fruits",
+        "Veggies",
+        "HvyAlcoholConsump",
+        "AnyHealthcare",
+        "NoDocbcCost",
+        "GenHlth",
+        "MentHlth",
+        "PhysHlth",
+        "DiffWalk",
+        "Sex",
+        "Age",
+        "Education",
+        "Income"
+      ],
+      "missing": {
+        "HighBP": 0,
+        "HighChol": 0,
+        "CholCheck": 0,
+        "BMI": 0,
+        "Smoker": 0,
+        "Stroke": 0,
+        "HeartDiseaseorAttack": 0,
+        "PhysActivity": 0,
+        "Fruits": 0,
+        "Veggies": 0,
+        "HvyAlcoholConsump": 0,
+        "AnyHealthcare": 0,
+        "NoDocbcCost": 0,
+        "GenHlth": 0,
+        "MentHlth": 0,
+        "PhysHlth": 0,
+        "DiffWalk": 0,
+        "Sex": 0,
+        "Age": 0,
+        "Education": 0,
+        "Income": 0
+      },
+      "metricAveraging": "Macro precision, recall, F1 and one-vs-rest ROC-AUC",
+      "importanceRows": 6000,
+      "models": [
+        {
+          "name": "Logistic regression",
+          "accuracy": 0.6444663447324332,
+          "precision": 0.4471034693773454,
+          "recall": 0.5250804037708082,
+          "f1": 0.42780136555088816,
+          "rocAuc": 0.7734319209250996,
+          "confusionMatrix": [
+            [
+              28235,
+              7432,
+              7073
+            ],
+            [
+              250,
+              302,
+              374
+            ],
+            [
+              1208,
+              1701,
+              4160
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.9508975179335197,
+              "recall": 0.6606223678053346,
+              "f1": 0.7796170253889801,
+              "support": 42740
+            },
+            {
+              "precision": 0.03200847906730259,
+              "recall": 0.326133909287257,
+              "f1": 0.058295531319370715,
+              "support": 926
+            },
+            {
+              "precision": 0.3584044111312139,
+              "recall": 0.5884849342198331,
+              "f1": 0.44549153994431356,
+              "support": 7069
+            }
+          ],
+          "importance": [
+            {
+              "feature": "GenHlth",
+              "mean": 0.034576324148763916,
+              "sd": 0.004072152816216042
+            },
+            {
+              "feature": "BMI",
+              "mean": 0.031034375450149015,
+              "sd": 0.0003159498222055951
+            },
+            {
+              "feature": "Age",
+              "mean": 0.029542767205859282,
+              "sd": 0.006377703965674857
+            },
+            {
+              "feature": "HighChol",
+              "mean": 0.014486085985151184,
+              "sd": 0.003929131481197575
+            },
+            {
+              "feature": "HighBP",
+              "mean": 0.01100943488929984,
+              "sd": 0.0017070672418450484
+            },
+            {
+              "feature": "NoDocbcCost",
+              "mean": 0.004314182548498913,
+              "sd": 0.0005838818213386613
+            },
+            {
+              "feature": "Income",
+              "mean": 0.004287443394783634,
+              "sd": 0.0016348192000067963
+            },
+            {
+              "feature": "MentHlth",
+              "mean": 0.0035406527952000313,
+              "sd": 0.0009062895589647003
+            },
+            {
+              "feature": "HvyAlcoholConsump",
+              "mean": 0.002093888750413645,
+              "sd": 0.0008089677505454843
+            },
+            {
+              "feature": "CholCheck",
+              "mean": 0.0016769732532773511,
+              "sd": 0.0017665759426341964
+            },
+            {
+              "feature": "PhysHlth",
+              "mean": 0.0014857204106666726,
+              "sd": 0.00027422591107491924
+            },
+            {
+              "feature": "Stroke",
+              "mean": 0.0009284824066836025,
+              "sd": 0.00026199035044170303
+            },
+            {
+              "feature": "AnyHealthcare",
+              "mean": 0.00027979026184477007,
+              "sd": 0.0005024181972709776
+            },
+            {
+              "feature": "HeartDiseaseorAttack",
+              "mean": 0.0002393388599840248,
+              "sd": 0.002674150389012377
+            },
+            {
+              "feature": "Smoker",
+              "mean": 0.00016896710768784148,
+              "sd": 0.00021625757066659381
+            },
+            {
+              "feature": "Education",
+              "mean": 0.00010685634287029473,
+              "sd": 0.00038329230820868056
+            },
+            {
+              "feature": "PhysActivity",
+              "mean": 9.871314591051543e-05,
+              "sd": 0.0001493545236734617
+            },
+            {
+              "feature": "Veggies",
+              "mean": 9.87011293444399e-06,
+              "sd": 6.269979118535256e-05
+            },
+            {
+              "feature": "Fruits",
+              "mean": -2.563210550843298e-05,
+              "sd": 0.00023798488114416813
+            },
+            {
+              "feature": "Sex",
+              "mean": -0.0003389702105477029,
+              "sd": 0.0006377654586898076
+            },
+            {
+              "feature": "DiffWalk",
+              "mean": -0.0006057186577515342,
+              "sd": 0.00025586984771464223
+            }
+          ]
+        },
+        {
+          "name": "Random forest",
+          "accuracy": 0.7165073420715482,
+          "precision": 0.4297431089585753,
+          "recall": 0.5021323401238088,
+          "f1": 0.4336925937558989,
+          "rocAuc": 0.7650553249539088,
+          "confusionMatrix": [
+            [
+              31099,
+              1304,
+              10337
+            ],
+            [
+              341,
+              38,
+              547
+            ],
+            [
+              1583,
+              271,
+              5215
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.941737576840384,
+              "recall": 0.7276321946654188,
+              "f1": 0.8209548196349141,
+              "support": 42740
+            },
+            {
+              "precision": 0.023558586484810913,
+              "recall": 0.04103671706263499,
+              "f1": 0.02993304450571091,
+              "support": 926
+            },
+            {
+              "precision": 0.3239331635505311,
+              "recall": 0.7377281086433725,
+              "f1": 0.45018991712707185,
+              "support": 7069
+            }
+          ],
+          "importance": [
+            {
+              "feature": "BMI",
+              "mean": 0.03381212187803865,
+              "sd": 0.0009383204409655997
+            },
+            {
+              "feature": "GenHlth",
+              "mean": 0.03141060793155707,
+              "sd": 0.0013104205130761346
+            },
+            {
+              "feature": "Age",
+              "mean": 0.025900235050423086,
+              "sd": 0.0029262692173657617
+            },
+            {
+              "feature": "HighBP",
+              "mean": 0.01825858555676289,
+              "sd": 0.002495060045769408
+            },
+            {
+              "feature": "HighChol",
+              "mean": 0.01677990903322542,
+              "sd": 0.0019165324338738365
+            },
+            {
+              "feature": "Income",
+              "mean": 0.0064527466299695675,
+              "sd": 0.002119455479852053
+            },
+            {
+              "feature": "DiffWalk",
+              "mean": 0.0018053698781447618,
+              "sd": 0.0008134770286578175
+            },
+            {
+              "feature": "HvyAlcoholConsump",
+              "mean": 0.001801580144072649,
+              "sd": 0.001708645430516413
+            },
+            {
+              "feature": "Education",
+              "mean": 0.0010790467347282506,
+              "sd": 0.0010533227601190122
+            },
+            {
+              "feature": "Sex",
+              "mean": 0.000860092259068986,
+              "sd": 0.0018178177518676434
+            },
+            {
+              "feature": "AnyHealthcare",
+              "mean": 0.0005932657922154139,
+              "sd": 0.00025825141858738397
+            },
+            {
+              "feature": "Stroke",
+              "mean": 0.0005382604630100133,
+              "sd": 0.0006241816763641518
+            },
+            {
+              "feature": "MentHlth",
+              "mean": 0.00017001903218612688,
+              "sd": 0.0013105810700703869
+            },
+            {
+              "feature": "NoDocbcCost",
+              "mean": 7.695425217979501e-05,
+              "sd": 0.0005411056335646595
+            },
+            {
+              "feature": "PhysActivity",
+              "mean": -0.0003513869979198854,
+              "sd": 0.0005194548454116089
+            },
+            {
+              "feature": "Veggies",
+              "mean": -0.0003724685333550415,
+              "sd": 0.0013617751826720537
+            },
+            {
+              "feature": "CholCheck",
+              "mean": -0.0003771198996268543,
+              "sd": 0.0006366245917012988
+            },
+            {
+              "feature": "HeartDiseaseorAttack",
+              "mean": -0.0009844611617712367,
+              "sd": 0.00224220788033474
+            },
+            {
+              "feature": "Smoker",
+              "mean": -0.0011640877279760857,
+              "sd": 0.0005667375486495428
+            },
+            {
+              "feature": "Fruits",
+              "mean": -0.0013773712849332782,
+              "sd": 0.00021159640594578085
+            },
+            {
+              "feature": "PhysHlth",
+              "mean": -0.006421610628121077,
+              "sd": 0.0029513760155255296
+            }
+          ]
+        },
+        {
+          "name": "Majority baseline",
+          "accuracy": 0.8424164777766827,
+          "precision": 0.2808054925922276,
+          "recall": 0.3333333333333333,
+          "f1": 0.30482303646251224,
+          "rocAuc": 0.5,
+          "confusionMatrix": [
+            [
+              42740,
+              0,
+              0
+            ],
+            [
+              926,
+              0,
+              0
+            ],
+            [
+              7069,
+              0,
+              0
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.8424164777766827,
+              "recall": 1.0,
+              "f1": 0.9144691093875368,
+              "support": 42740
+            },
+            {
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "support": 926
+            },
+            {
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "support": 7069
+            }
+          ],
+          "importance": []
+        }
+      ]
+    },
+    {
+      "title": "Stroke label classification",
+      "file": "healthcare-dataset-stroke-data.csv",
+      "target": "stroke",
+      "labels": [
+        "No recorded stroke",
+        "Recorded stroke"
+      ],
+      "rows": 5110,
+      "classCounts": [
+        4861,
+        249
+      ],
+      "trainCounts": [
+        3889,
+        199
+      ],
+      "holdoutCounts": [
+        972,
+        50
+      ],
+      "identicalPredictorRows": 0,
+      "features": [
+        "gender",
+        "age",
+        "hypertension",
+        "heart_disease",
+        "ever_married",
+        "work_type",
+        "Residence_type",
+        "avg_glucose_level",
+        "bmi",
+        "smoking_status"
+      ],
+      "missing": {
+        "gender": 0,
+        "age": 0,
+        "hypertension": 0,
+        "heart_disease": 0,
+        "ever_married": 0,
+        "work_type": 0,
+        "Residence_type": 0,
+        "avg_glucose_level": 0,
+        "bmi": 201,
+        "smoking_status": 0
+      },
+      "metricAveraging": "Binary metrics for the stroke class",
+      "importanceRows": 1022,
+      "models": [
+        {
+          "name": "Logistic regression",
+          "accuracy": 0.7279843444227005,
+          "precision": 0.1346153846153846,
+          "recall": 0.84,
+          "f1": 0.23204419889502761,
+          "rocAuc": 0.8453703703703703,
+          "confusionMatrix": [
+            [
+              702,
+              270
+            ],
+            [
+              8,
+              42
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.9887323943661972,
+              "recall": 0.7222222222222222,
+              "f1": 0.8347205707491082,
+              "support": 972
+            },
+            {
+              "precision": 0.1346153846153846,
+              "recall": 0.84,
+              "f1": 0.23204419889502761,
+              "support": 50
+            }
+          ],
+          "importance": [
+            {
+              "feature": "age",
+              "mean": 0.3768587105624142,
+              "sd": 0.03275291179893532
+            },
+            {
+              "feature": "work_type",
+              "mean": 0.017668038408779136,
+              "sd": 0.004982266681992385
+            },
+            {
+              "feature": "hypertension",
+              "mean": 0.010027434842249624,
+              "sd": 0.0015782785714118332
+            },
+            {
+              "feature": "avg_glucose_level",
+              "mean": 0.004444444444444436,
+              "sd": 0.0013587519356314964
+            },
+            {
+              "feature": "smoking_status",
+              "mean": 0.003100137174211204,
+              "sd": 0.0025212455835787956
+            },
+            {
+              "feature": "heart_disease",
+              "mean": 0.002592592592592554,
+              "sd": 0.0005980071941216679
+            },
+            {
+              "feature": "gender",
+              "mean": -7.401486830834377e-17,
+              "sd": 0.0013418204371299786
+            },
+            {
+              "feature": "ever_married",
+              "mean": -0.00019204389574767333,
+              "sd": 0.00029880687120428144
+            },
+            {
+              "feature": "Residence_type",
+              "mean": -0.00045267489711930953,
+              "sd": 0.001079544483883565
+            },
+            {
+              "feature": "bmi",
+              "mean": -0.0026131687242798574,
+              "sd": 0.0005248594367546845
+            }
+          ]
+        },
+        {
+          "name": "Random forest",
+          "accuracy": 0.8776908023483366,
+          "precision": 0.19008264462809918,
+          "recall": 0.46,
+          "f1": 0.26900584795321636,
+          "rocAuc": 0.8473045267489713,
+          "confusionMatrix": [
+            [
+              874,
+              98
+            ],
+            [
+              27,
+              23
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.9700332963374029,
+              "recall": 0.8991769547325102,
+              "f1": 0.9332621462893753,
+              "support": 972
+            },
+            {
+              "precision": 0.19008264462809918,
+              "recall": 0.46,
+              "f1": 0.26900584795321636,
+              "support": 50
+            }
+          ],
+          "importance": [
+            {
+              "feature": "age",
+              "mean": 0.25822702331961606,
+              "sd": 0.030455724476255105
+            },
+            {
+              "feature": "bmi",
+              "mean": 0.016913580246913657,
+              "sd": 0.0035885544472662296
+            },
+            {
+              "feature": "hypertension",
+              "mean": 0.01174211248285332,
+              "sd": 0.00206489338491286
+            },
+            {
+              "feature": "avg_glucose_level",
+              "mean": 0.011042524005487034,
+              "sd": 0.005123204287863242
+            },
+            {
+              "feature": "smoking_status",
+              "mean": 0.007681755829904047,
+              "sd": 0.003409696740812657
+            },
+            {
+              "feature": "heart_disease",
+              "mean": 0.003792866941015179,
+              "sd": 0.0009874161425963348
+            },
+            {
+              "feature": "gender",
+              "mean": 0.002565157750342976,
+              "sd": 0.004769679684347338
+            },
+            {
+              "feature": "work_type",
+              "mean": 0.001769547325102927,
+              "sd": 0.001453302343345873
+            },
+            {
+              "feature": "ever_married",
+              "mean": 0.0014334705075446836,
+              "sd": 0.003476710083841983
+            },
+            {
+              "feature": "Residence_type",
+              "mean": -0.003909465020575986,
+              "sd": 0.0031031553585563563
+            }
+          ]
+        },
+        {
+          "name": "Majority baseline",
+          "accuracy": 0.9510763209393346,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "rocAuc": 0.5,
+          "confusionMatrix": [
+            [
+              972,
+              0
+            ],
+            [
+              50,
+              0
+            ]
+          ],
+          "perClass": [
+            {
+              "precision": 0.9510763209393346,
+              "recall": 1.0,
+              "f1": 0.9749247743229689,
+              "support": 972
+            },
+            {
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "support": 50
+            }
+          ],
+          "importance": []
+        }
+      ]
+    }
+  ]
+}

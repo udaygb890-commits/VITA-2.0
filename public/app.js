@@ -20,6 +20,7 @@ let timelineLimit = 30;
 let demoActive = false;
 let pendingSample = false;
 let instantSaveOnSubmit = false;
+let lastExtractionSource = 'offline';
 let insightRequest = 0;
 let historyRequest = 0;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -189,6 +190,7 @@ get('reset-sample').onclick = async () => {
       : 'No sample or demo records to remove.';
     window.dispatchEvent(new Event('vita:records-changed'));
     await Promise.all([loadEvents(), loadMeasurements()]);
+    await renderLiveResultsStack({ entries, source: lastExtractionSource });
   } catch (error) {
     get('sample-status').textContent = error.message;
     button.disabled = false;
@@ -241,6 +243,7 @@ function showCandidates(result, fallbackText) {
     sourceNode.className = 'small extraction-badge offline';
   }
   window.dispatchEvent(new CustomEvent('vita:ai-source', { detail: result.source }));
+  lastExtractionSource = result.source;
   setVoiceState(result.followUp ? 'clarification' : result.source !== 'gemini' && result.fallback ? 'fallback' : 'review');
   get('conversation-reply').hidden = !result.reply;
   get('conversation-reply-text').textContent = result.reply || '';
@@ -405,40 +408,143 @@ async function renderLiveResultsStack(result) {
   }));
 
   const graphBox = get('live-wearable-graphs');
-  const metricConfigs = [
-    ['heart_rate', 'Heart Rate (7-Day)', 'bpm'],
-    ['steps', 'Steps (7-Day)', 'steps'],
-    ['sleep', 'Sleep (7-Day)', 'min']
-  ];
-  graphBox.replaceChildren(...metricConfigs.map(([type, title, unit]) => {
-    const series = measurements.filter(item => item.type === type).slice(0, 7).reverse();
-    const card = element('article', null, 'glance-card');
-    const latest = series.at(-1);
-    const values = series.map(item => Number(item.value));
-    const min = values.length ? Math.min(...values) : 0;
-    const max = values.length ? Math.max(...values) : 1;
-    const spark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    spark.setAttribute('viewBox', '0 0 140 36');
-    spark.setAttribute('height', '36');
-    spark.setAttribute('aria-hidden', 'true');
-    if (series.length > 1) {
-      const span = max - min || 1;
-      const points = series.map((item, i) => `${(i / (series.length - 1)) * 136 + 2},${32 - ((item.value - min) / span) * 26}`).join(' ');
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-      line.setAttribute('fill', 'none');
-      line.setAttribute('stroke', '#2dd4bf');
-      line.setAttribute('stroke-width', '2.5');
-      line.setAttribute('points', points);
-      spark.append(line);
+  graphBox.className = 'live-chart-wrap';
+  const today = localDayString(new Date());
+  const daysWindow = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    return localDayString(d);
+  });
+  const dayData = daysWindow.map(day => {
+    const dayMeasurements = measurements.filter(m => localDayString(new Date(m.measuredAt)) === day);
+    const hrValues = dayMeasurements.filter(m => m.type === 'heart_rate').map(m => Number(m.value));
+    const stepValues = dayMeasurements.filter(m => m.type === 'steps').map(m => Number(m.value));
+    const sleepValues = dayMeasurements.filter(m => m.type === 'sleep').map(m => Number(m.value));
+    const dayEvents = [
+      ...events.filter(e => (e.occurredOn || localDayString(new Date(e.loggedAt))) === day),
+      ...(day === today ? result.entries : [])
+    ];
+    const activeMinutes = dayEvents
+      .filter(e => e.kind === 'activity')
+      .reduce((sum, e) => {
+        const m = /(\d+)\s*(?:min|minute)/i.exec(e.text);
+        return sum + (m ? Number(m[1]) : 0);
+      }, 0);
+    let sleepHours = sleepValues.length ? sleepValues.at(-1) / 60 : null;
+    if (sleepHours === null) {
+      const sleepNote = dayEvents.find(e => e.kind === 'sleep');
+      const h = sleepNote && /(\d+(?:\.\d+)?)\s*hours?/i.exec(sleepNote.text);
+      if (h) sleepHours = Number(h[1]);
     }
-    card.append(
-      element('span', title, 'glance-label'),
-      element('strong', latest ? `${format.format(latest.value)} ${unit}` : '--'),
-      spark,
-      element('span', series.length ? `${series.length} recent readings (${format.format(min)}–${format.format(max)} ${unit})` : 'No readings yet', 'glance-sub')
+    const hasExertionOrChest = dayEvents.some(e =>
+      (e.kind === 'symptom' && /\b(?:chest|tightness|breathless|dizzy)\b/i.test(e.text)) ||
+      (e.kind === 'activity' && /\b(?:stairs|run|workout|gym|exertion)\b/i.test(e.text))
     );
-    return card;
-  }));
+    const restingHr = hrValues.length ? Math.min(...hrValues) : null;
+    const peakHr = hrValues.length ? Math.max(...hrValues) : null;
+    const steps = stepValues.length ? stepValues.reduce((a, b) => a + b, 0) : 0;
+    return { day, label: day.slice(5), restingHr, peakHr, steps, activeMinutes, sleepHours, hasExertionOrChest };
+  });
+
+  const maxSteps = Math.max(8000, ...dayData.map(d => d.steps));
+  const hrList = dayData.flatMap(d => [d.restingHr, d.peakHr].filter(v => v !== null));
+  const minHr = Math.min(55, ...(hrList.length ? hrList : [60])) - 5;
+  const maxHr = Math.max(115, ...(hrList.length ? hrList : [100])) + 10;
+  const W = 820, H = 270;
+  const pad = { left: 56, right: 54, top: 22, bottom: 38 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+  const xAt = i => pad.left + (i + 0.5) * (plotW / 7);
+  const ySteps = v => pad.top + plotH * (1 - v / maxSteps);
+  const yHr = v => pad.top + plotH * (1 - (v - minHr) / (maxHr - minHr));
+  const ySleep = h => pad.top + plotH * (1 - Math.min(10, Math.max(0, h)) / 10);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs = {}, text) => {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  const legend = element('div', null, 'live-chart-legend');
+  for (const [cls, text] of [
+    ['steps', 'Daily Steps (bars)'],
+    ['hr', 'Heart Rate (bpm)'],
+    ['spike', 'Exertion / Chest Symptom'],
+    ['sleep', 'Sleep Hours'],
+    ['target', '7.5h Sleep Target']
+  ]) {
+    const item = element('span', text, 'legend-item ' + cls);
+    legend.append(item);
+  }
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'live-multi-svg', role: 'img', 'aria-label': '7-day heart rate, steps, and sleep trend chart' });
+  for (let i = 0; i <= 4; i++) {
+    const ratio = i / 4;
+    const y = pad.top + plotH * (1 - ratio);
+    svg.append(svgEl('line', { x1: pad.left, y1: y, x2: W - pad.right, y2: y, stroke: '#1d3a49', 'stroke-width': 1 }));
+    svg.append(svgEl('text', { x: pad.left - 8, y: y + 4, 'text-anchor': 'end', fill: '#8cb0bc', 'font-size': 11 }, format.format(Math.round(maxSteps * ratio))));
+    const hrTick = Math.round(minHr + (maxHr - minHr) * ratio);
+    svg.append(svgEl('text', { x: W - pad.right + 8, y: y + 4, 'text-anchor': 'start', fill: '#f5b851', 'font-size': 11 }, `${hrTick} bpm`));
+  }
+  const yTarget = ySleep(7.5);
+  svg.append(svgEl('line', { x1: pad.left, y1: yTarget, x2: W - pad.right, y2: yTarget, stroke: '#38bdf8', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
+  svg.append(svgEl('text', { x: pad.left + 6, y: yTarget - 5, fill: '#7dd3fc', 'font-size': 10.5, 'font-weight': 600 }, '7.5h sleep target'));
+
+  const tooltip = element('p', 'Hover or focus any day point to inspect heart rate, steps, active minutes, and sleep.', 'live-chart-tooltip');
+  tooltip.id = 'live-chart-tooltip';
+  const showTip = d => {
+    const hrTxt = d.restingHr !== null ? `${d.restingHr}${d.peakHr !== d.restingHr ? '–' + d.peakHr : ''} bpm` : 'No HR';
+    const sleepTxt = d.sleepHours !== null ? `${d.sleepHours.toFixed(1)}h sleep (vs 7.5h)` : 'No sleep reading';
+    const actTxt = d.activeMinutes ? ` · ${d.activeMinutes} active min` : '';
+    const flagTxt = d.hasExertionOrChest ? ' · Exertion/Symptom logged' : '';
+    tooltip.textContent = `${d.day === today ? 'Today (' + d.day + ')' : d.day}: ${hrTxt} · ${format.format(d.steps)} steps${actTxt} · ${sleepTxt}${flagTxt}`;
+  };
+
+  const barW = Math.min(34, plotW / 7 * 0.48);
+  dayData.forEach((d, i) => {
+    const cx = xAt(i);
+    if (d.steps > 0) {
+      const yTop = ySteps(d.steps);
+      const bar = svgEl('rect', {
+        x: cx - barW / 2, y: yTop, width: barW, height: Math.max(2, pad.top + plotH - yTop),
+        rx: 4, fill: d.day === today ? '#2dd4bf' : '#147a6c', opacity: d.day === today ? 0.92 : 0.72, tabindex: 0
+      });
+      bar.addEventListener('pointerenter', () => showTip(d));
+      bar.addEventListener('focus', () => showTip(d));
+      svg.append(bar);
+    }
+    svg.append(svgEl('text', { x: cx, y: H - 12, 'text-anchor': 'middle', fill: d.day === today ? '#5eead4' : '#9bb8c2', 'font-size': 11.5, 'font-weight': d.day === today ? 700 : 500 }, d.day === today ? 'Today' : d.label));
+  });
+
+  const sleepPts = dayData.map((d, i) => d.sleepHours !== null ? `${xAt(i)},${ySleep(d.sleepHours)}` : null).filter(Boolean);
+  if (sleepPts.length > 1) svg.append(svgEl('polyline', { fill: 'none', stroke: '#7dd3fc', 'stroke-width': 2.2, points: sleepPts.join(' ') }));
+  const hrPts = dayData.map((d, i) => d.peakHr !== null ? `${xAt(i)},${yHr(d.peakHr)}` : null).filter(Boolean);
+  if (hrPts.length > 1) svg.append(svgEl('polyline', { fill: 'none', stroke: '#f5b851', 'stroke-width': 2.5, points: hrPts.join(' ') }));
+
+  dayData.forEach((d, i) => {
+    const cx = xAt(i);
+    if (d.sleepHours !== null) {
+      const dot = svgEl('circle', { cx, cy: ySleep(d.sleepHours), r: 4, fill: '#38bdf8', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0 });
+      dot.addEventListener('pointerenter', () => showTip(d));
+      dot.addEventListener('focus', () => showTip(d));
+      svg.append(dot);
+    }
+    if (d.peakHr !== null) {
+      if (d.hasExertionOrChest) {
+        svg.append(svgEl('circle', { cx, cy: yHr(d.peakHr), r: 9, fill: 'none', stroke: '#fb7185', 'stroke-width': 2 }));
+      }
+      const dot = svgEl('circle', {
+        cx, cy: yHr(d.peakHr), r: d.hasExertionOrChest ? 5.5 : 4.5,
+        fill: d.hasExertionOrChest ? '#fb7185' : '#f5b851', stroke: '#0c1d2a', 'stroke-width': 1.5, tabindex: 0
+      });
+      dot.addEventListener('pointerenter', () => showTip(d));
+      dot.addEventListener('focus', () => showTip(d));
+      svg.append(dot);
+    }
+  });
+
+  graphBox.replaceChildren(legend, svg, tooltip);
 
   const scope = get('insight-scope').value;
   try {
@@ -564,6 +670,7 @@ get('review-form').onsubmit = async event => {
     }
     window.dispatchEvent(new Event('vita:records-changed'));
     await Promise.all([loadEvents(), loadMeasurements()]);
+    await renderLiveResultsStack({ entries, source: lastExtractionSource });
   } catch (error) {
     setVoiceState('error');
     get(get('review').hidden ? 'status' : 'review-status').textContent = error.message;
@@ -924,6 +1031,7 @@ get('demo-toggle').onclick = async () => {
     timelineLimit = 30;
     window.dispatchEvent(new Event('vita:records-changed'));
     await Promise.all([loadEvents(), loadMeasurements()]);
+    await renderLiveResultsStack({ entries, source: lastExtractionSource });
   } catch (error) {
     get('demo-status').textContent = error.message;
   } finally {
